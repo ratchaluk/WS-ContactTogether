@@ -114,9 +114,15 @@ these with free-form Thai messages.
 ### Controllers
 
 - `AuthController`: `POST /Auth/login`, `POST /Auth/logout`.
-- `UserManagementController` (`POST employees`), `AccountController` (`POST accounts`,
+- `UserManagementController` (`POST AddEmployee`, `GET GetEmployeeProfile` for the caller,
+  `GET GetAllEmployee` (paged table rows; its text filters compare in `Thai_100_BIN2`, because the linguistic
+  Thai collation makes `LIKE` miss partly typed names), `GET GetEmployeeById` and `PUT UpdateEmployee` for
+  the admin page; the update replaces every editable
+  column but never the user name, password, picture or groups), `AccountController` (`POST accounts`,
   `GET by-phone`), and `ListOfValuesController` (`GET channels`, lookup lists for UI drop-downs;
-  `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form).
+  `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form;
+  `GetGroup`/`AddGroup`/`UpdateGroup`/`DeleteGroup` manage `TblUserGroup` rows for the admin page, where
+  delete means `Enable = F` and the next `GroupId` is taken under an app lock).
   These set the house style: namespaced DTOs in `Dtos/`, `[ProducesResponseType]`, a
   `CancellationToken`, `AsNoTracking()` for reads, `ValidationProblem(ModelState)` for bad input,
   and `MessageResponse` for other errors. Because the schema has no FKs, these controllers check

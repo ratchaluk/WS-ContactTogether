@@ -20,9 +20,9 @@ Content-Type: application/json
 @token = {{login.response.body.token}}
 
 # Add an employee - GenderId / RoleId / OrganizationId are ids from TblGender / TblRole /
-# TblOrganization; the password is hashed (PBKDF2) before it is stored, and CreatedBy/UpdatedBy
-# come from the token's sub claim.
-POST {{ContactTogetherApi_HostAddress}}/UserManagement/employees
+# TblOrganization; the password is hashed (legacy GCC format) before it is stored, and
+# CreatedBy/UpdatedBy come from the token's sub claim.
+POST {{ContactTogetherApi_HostAddress}}/UserManagement/AddEmployee
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
@@ -41,6 +41,58 @@ Content-Type: application/json
   "organizationId": "00E071487E1343B987C548DEDAE71387",
   "defaultLanguage": "T",
   "defaultRowPerPage": 100,
+  "isEnable": "T"
+}
+
+###
+
+# My profile - the logged-in employee's TblEmployee row (from the token's sub claim), no password.
+# Dates are month-first legacy text ("MM/dd/yyyy HH:mm"). See docs/GetEmployeeProfile.md.
+GET {{ContactTogetherApi_HostAddress}}/UserManagement/GetEmployeeProfile
+Authorization: Bearer {{token}}
+
+###
+
+# Employees of the admin table, newest first, as a PagedEnvelope of { id, userName, names, position, roleId,
+# roleNameTh, isEnable }. All optional, and all must match: UserName, Firstname, Lastname (part of the value,
+# Thai or English name), IsEnable (T/F, not sent = both), Search (user name or Thai full name in one box),
+# PageNumber (1), PageSize (20, max 100). See docs/GetAllEmployee.md.
+GET {{ContactTogetherApi_HostAddress}}/UserManagement/GetAllEmployee?UserName=nttest&Firstname=&Lastname=&IsEnable=T&PageNumber=1&PageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+# One employee by id (disabled ones included), same shape as GetEmployeeProfile. See docs/GetEmployeeById.md.
+GET {{ContactTogetherApi_HostAddress}}/UserManagement/GetEmployeeById?id={{login.response.body.employeeId}}
+Authorization: Bearer {{token}}
+
+###
+
+# Update an employee - replaces every editable field (send them all). Dates are ISO here even though
+# the GETs return month-first text. dateHire null = keep, dateExpire null = never expires. The user
+# name, password, picture and groups are not changed. Disabling your own account answers 400.
+# See docs/UpdateEmployee.md.
+PUT {{ContactTogetherApi_HostAddress}}/UserManagement/UpdateEmployee?id={{login.response.body.employeeId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "genderId": "C833A9E6D354B2AC350A50CFB41852A8",
+  "salutationTh": "นาย",
+  "firstnameTh": "ราชลักษณ์",
+  "lastnameTh": "จันทร์อุทัย",
+  "salutationEn": "Mr.",
+  "firstnameEn": "Ratchaluk",
+  "lastnameEn": "Chanuthai",
+  "birthdate": "2026-05-26T10:28:00",
+  "contactDetail": "919195659",
+  "position": "",
+  "dateHire": null,
+  "dateExpire": "2036-05-25T00:00:00",
+  "roleId": "1CE9D7882842E515C9292D42A3CC8E2F",
+  "organizationId": "",
+  "defaultLanguage": "T",
+  "defaultRowPerPage": 20,
   "isEnable": "T"
 }
 
@@ -230,6 +282,45 @@ Authorization: Bearer {{token}}
 # (12 rows), a sub-group has refId = its main group. Sub-groups under a disabled main group are left out.
 # Send id as groupId when adding an operation, and to GetEmployeeByGroup below.
 GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetEmployeeGroup
+Authorization: Bearer {{token}}
+
+###
+
+# Group management (TblUserGroup rows only, not their members), see docs/Group.md. GetGroup lists disabled
+# groups too; isEnable=T/F filters.
+GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetGroup
+Authorization: Bearer {{token}}
+
+###
+
+# Add a group - without refId it is a main group; with the id of an enabled main group, a sub-group.
+POST {{ContactTogetherApi_HostAddress}}/ListOfValues/AddGroup
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "refId": null,
+  "name": "ทดสอบ API",
+  "isDefault": "F"
+}
+
+###
+
+# Update a group - all three fields are required. isEnable T restores a deleted group. 96 is a test row.
+PUT {{ContactTogetherApi_HostAddress}}/ListOfValues/UpdateGroup?id=96
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "ทดสอบ API หลัก",
+  "isDefault": "F",
+  "isEnable": "F"
+}
+
+###
+
+# Delete a group - disables it, the row is kept. 409 for a main group that still has enabled sub-groups.
+DELETE {{ContactTogetherApi_HostAddress}}/ListOfValues/DeleteGroup?id=96
 Authorization: Bearer {{token}}
 
 ###
