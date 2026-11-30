@@ -52,11 +52,14 @@ backend ระบุตัวจาก token เอง frontend **ไม่ต�
   "created": "05/26/2026 10:28",
   "createdBy": "5002EEF582684F6C9DEC3A3D06D21422",
   "updated": "05/26/2026 10:28",
-  "updatedBy": "5002EEF582684F6C9DEC3A3D06D21422"
+  "updatedBy": "5002EEF582684F6C9DEC3A3D06D21422",
+  "groups": [
+    { "id": "5", "refId": "45", "name": "การคลัง… - Agent.", "isEnable": "T" }
+  ]
 }
 ```
 
-**ทุก field เป็น string หรือ `null`** (ยกเว้น `statusCode`) และ **ไม่มีรหัสผ่าน**
+**ทุก field เป็น string หรือ `null`** (ยกเว้น `statusCode` และ `groups` ซึ่งเป็น array เพิ่มเมื่อ 30 พ.ย. 2026) และ **ไม่มีรหัสผ่าน**
 ค่าว่างมาได้ทั้ง `null` และ `""` ให้ถือว่าเหมือนกันคือ "ไม่มีข้อมูล"
 
 ### 2.1 ความหมายของแต่ละ field และวิธีแสดง
@@ -81,6 +84,7 @@ backend ระบุตัวจาก token เอง frontend **ไม่ต�
 | `isEnable` | `T` = เปิดใช้งาน, `F` = ปิด | badge "ใช้งานอยู่" (คนที่ login ได้จะเป็น `T` เกือบเสมอ) |
 | `created` `updated` | เวลาสร้าง/แก้ล่าสุด (ข้อ 2.2) | ไม่จำเป็นต้องแสดง ถ้าแสดงให้อยู่ส่วนท้าย |
 | `createdBy` `updatedBy` | `TblEmployee.Id` ของผู้สร้าง/ผู้แก้ | ไม่ต้องแสดง (ไม่มี endpoint แปลงเป็นชื่อรายคน) |
+| `groups` | กลุ่มของพนักงาน (`TblEmployeeGroup`) เรียงตามชื่อ **มีได้หลายกลุ่ม** รวมกลุ่มที่ปิดแล้ว (`isEnable: "F"`) ไม่มีกลุ่ม = `[]` | แสดง `name` เป็น chip ยุบช่องว่างซ้อนก่อน **ไม่ต้องเรียก API เพิ่มเพื่อแปลงชื่อ** |
 | `statusCode` | `200` | ไม่ต้องใช้ |
 
 ### 2.2 วันที่เป็นข้อความแบบเก่า **เดือนขึ้นก่อน**
@@ -108,7 +112,7 @@ response ให้แค่ id ใช้ endpoint ของ `ListOfValues` เ�
 
 | ข้อมูล | Endpoint | Response (array) | จับคู่กับ |
 |---|---|---|---|
-| เพศ | `GET /ListOfValues/GetGender` | `{ id, nameTh, nameEn, isDefault }` | `genderId` |
+| เพศ | `GET /ListOfValues/GetGender` | `{ id, nameTh, nameEn, isDefault, isEnable }` ([Gender.md](Gender.md)) | `genderId` |
 | บทบาท | `GET /ListOfValues/GetRole` | `{ id, nameTh, nameEn, levelSecretId, isDefault, isAdmin }` | `roleId` |
 | หน่วยงาน | `GET /ListOfValues/GetOrganization` | `{ id, refId, nameTh, nameEn }` ([GetOrganization.md](GetOrganization.md)) | `organizationId` |
 

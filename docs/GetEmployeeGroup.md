@@ -171,7 +171,7 @@ entity('group', 'กลุ่ม', 'Group', 'กลุ่มรับสาย�
 | ดูกลุ่มที่ปิดแล้ว และ `IsDefault` | ได้ ([GetGroup](Group.md)) |
 | เพิ่ม / แก้ไข / ปิดกลุ่ม | ได้ ([Group.md](Group.md)) |
 | ดูวันที่/ผู้แก้ไขกลุ่ม | ยังไม่มี API |
-| ย้ายพนักงานเข้า/ออกกลุ่ม | ยังไม่มี API (`UpdateEmployee` ไม่แก้กลุ่ม) |
+| กำหนดกลุ่มของพนักงานรายคน | ได้ (`groupIds` ของ [UpdateEmployee](UpdateEmployee.md) ข้อ 2.4) |
 
 ---
 

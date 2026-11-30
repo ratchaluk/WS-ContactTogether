@@ -3,7 +3,10 @@
 ใช้บันทึกฟอร์ม **แก้ไขผู้ใช้งาน** ในหน้า admin: ชื่อ เพศ วันเกิด เบอร์ติดต่อ ตำแหน่ง บทบาท หน่วยงาน
 วันเริ่มงาน วันหมดอายุ ภาษา จำนวนแถวต่อหน้า และ **เปิด/ปิดใช้งาน**
 
-**ไม่แก้:** ชื่อผู้ใช้ (`userName`), รหัสผ่าน, รูปโปรไฟล์ และกลุ่มของพนักงาน (`TblEmployeeGroup`) ส่งมาก็ไม่มีผล
+**ไม่แก้:** ชื่อผู้ใช้ (`userName`), รหัสผ่าน และรูปโปรไฟล์ ส่งมาก็ไม่มีผล
+
+> **ปรับ 30 พ.ย. 2026:** แก้**กลุ่มของพนักงาน**ได้ด้วย `groupIds` (ข้อ 2.4) ไม่ส่ง = กลุ่มเดิมไม่เปลี่ยน หน้าจอเดิมจึงใช้ต่อได้โดยไม่ต้องแก้
+> ต้อง restart backend ก่อน
 
 > อ้างอิงโค้ด: `Controllers/UserManagementController.cs` (`UpdateEmployee`), `Dtos/UpdateEmployeeRequest.cs`
 
@@ -35,7 +38,7 @@
 
 เป็น `PUT` แบบ **แทนที่ทั้งก้อน** เหมือน `UpdateAccountById`:
 
-- **field ที่ไม่ส่งมาจะถูกบันทึกเป็น `null`** ยกเว้นที่มีค่าเริ่มต้นในตาราง (และ `dateHire` ที่ไม่ส่ง = คงค่าเดิม)
+- **field ที่ไม่ส่งมาจะถูกบันทึกเป็น `null`** ยกเว้นที่มีค่าเริ่มต้นในตาราง (และ `dateHire` กับ `groupIds` ที่ไม่ส่ง = คงค่าเดิม)
 - **วิธีที่ปลอดภัย:** เอา object จาก `GetEmployeeById` มาแปลงด้วย `toUpdateBody` (ข้อ 5) แก้ แล้วส่งกลับทั้งก้อน
 
 | Field | Type | บังคับ | ยาวสุด | ความหมาย |
@@ -54,6 +57,7 @@
 | `defaultLanguage` | `"T"` \| `"E"` | | | ภาษาเริ่มต้น ไทย / English ไม่ส่ง = `"T"` |
 | `defaultRowPerPage` | number | | 1–1000 | จำนวนแถวต่อหน้า ส่งเป็น string (`"20"` แบบที่ GET ให้มา) ก็ได้ ไม่ส่ง = `100` |
 | `isEnable` | `"T"` \| `"F"` | | | `"F"` = ปิดใช้งาน (login ไม่ได้) ไม่ส่ง = `"T"` |
+| `groupIds` | string[] \| null | | | กลุ่มทั้งหมดหลังแก้ (ข้อ 2.4) **ไม่ส่ง / `null` = คงเดิม** |
 
 **ส่งแล้วไม่มีผล:** `id`, `userName`, `pictureProfile`, `created`, `createdBy`, `updated`, `updatedBy`, `statusCode`
 
@@ -94,9 +98,30 @@ Authorization: Bearer <token>
   "organizationId": "",
   "defaultLanguage": "T",
   "defaultRowPerPage": 20,
-  "isEnable": "T"
+  "isEnable": "T",
+  "groupIds": ["5", "70"]
 }
 ```
+
+### 2.4 กลุ่ม (`groupIds`)
+
+หนึ่งคนมีได้หลายกลุ่ม และไม่มีกลุ่มก็ได้ ค่าเริ่มต้นของฟอร์มมาจาก `groups` ของ `GetEmployeeById` ตัวเลือกมาจาก
+`GET /ListOfValues/GetEmployeeGroup` ([GetEmployeeGroup.md](GetEmployeeGroup.md))
+
+| ส่ง | ผล |
+|---|---|
+| ไม่ส่ง / `null` | คงกลุ่มเดิม |
+| `[]` | **เอาออกทุกกลุ่ม** |
+| `["5", "70"]` | เหลือแค่สองกลุ่มนี้ |
+
+- ส่งเป็น **string** ตาม `id` ที่ได้ (ส่งตัวเลข `[5]` = 400) ซ้ำได้ ระบบตัดให้
+- กลุ่มที่**เพิ่มใหม่**ต้องอยู่ใน `GetEmployeeGroup` ไม่งั้น 400 `errors.GroupIds` และไม่มีอะไรถูกบันทึก
+- กลุ่มที่**มีอยู่แล้ว**ส่งกลับมาได้เสมอ แม้ถูกปิดไปแล้ว กลุ่มแบบนี้ไม่อยู่ใน `GetEmployeeGroup`
+  ให้ต่อท้ายตัวเลือกเป็น "(ค่าเดิม)" แบบเดียวกับเพศ/บทบาท **อย่าตัดทิ้งเอง** เพราะเอาออกแล้วเลือกกลับไม่ได้
+  (ดูจากการไม่อยู่ใน `GetEmployeeGroup` อย่าดูจาก `isEnable` อย่างเดียว กลุ่มย่อยที่กลุ่มหลักปิดมี `isEnable: "T"`)
+- **มีผลทันทีกับ:** drop-down ผู้รับงาน (`GetEmployeeByGroup`) และรายงาน 05/06 ซึ่งดูกลุ่ม**ปัจจุบัน** ตัวเลขย้อนหลังจึงเปลี่ยนได้
+- หน้า `/profile` ควร**แสดงกลุ่มอย่างเดียว** ไม่ส่ง `groupIds`
+- `AddEmployee` รับ `groupIds` เหมือนกัน ไม่ส่ง / `null` / `[]` = ไม่มีกลุ่ม
 
 ---
 
@@ -105,7 +130,7 @@ Authorization: Bearer <token>
 | HTTP | เมื่อไร | Body |
 |---|---|---|
 | 200 | บันทึกสำเร็จ | พนักงานหลังแก้ **รูปแบบเดียวกับ `GetEmployeeById`** (ไม่มีรหัสผ่าน วันที่เป็นข้อความแบบเก่า) |
-| 400 | ไม่ส่ง `id`, ขาด field บังคับ, ยาวเกิน, `defaultLanguage` / `isEnable` ไม่ใช่ค่าที่กำหนด, `defaultRowPerPage` นอกช่วง, id ของ lookup ไม่มีอยู่, วันที่ไม่ใช่ ISO, **ปิดใช้งานบัญชีของตัวเอง**, JSON ผิดรูป | ProblemDetails (`errors.<Field>`) |
+| 400 | ไม่ส่ง `id`, ขาด field บังคับ, ยาวเกิน, `defaultLanguage` / `isEnable` ไม่ใช่ค่าที่กำหนด, `defaultRowPerPage` นอกช่วง, id ของ lookup ไม่มีอยู่, กลุ่มใน `groupIds` เลือกไม่ได้, วันที่ไม่ใช่ ISO, **ปิดใช้งานบัญชีของตัวเอง**, JSON ผิดรูป | ProblemDetails (`errors.<Field>`) |
 | 401 | ไม่มี token, token หมดอายุ หรือ logout แล้ว | ว่าง |
 | 404 | ไม่มีพนักงาน `id` นี้ | `{ "statusCode": 404, "message": "ไม่พบข้อมูลพนักงาน" }` |
 | 500 | ข้อผิดพลาดฝั่ง server | อย่าพึ่งรูปแบบ |
@@ -134,7 +159,7 @@ Authorization: Bearer <token>
 | **มีผลตอน login ครั้งถัดไป** | ปิดใช้งาน / เปลี่ยน `dateExpire` / เปลี่ยนบทบาท ไม่ตัด session ที่ใช้อยู่ token เดิมยังใช้ได้จนหมดอายุ |
 | **ไม่มีตรวจการแก้ชนกัน** | สองคนแก้คนเดียวกันพร้อมกัน คนที่บันทึกทีหลังทับของคนแรก |
 | **ข้อความไม่ถูกตัดช่องว่าง** | ตัดช่องว่างหน้า/หลังก่อนส่ง |
-| **ชื่อผู้ใช้ / รหัสผ่าน / กลุ่ม / รูป** | ยังไม่มี endpoint แก้ แสดง `userName` เป็นช่องอ่านอย่างเดียว |
+| **ชื่อผู้ใช้ / รหัสผ่าน / รูป** | ยังไม่มี endpoint แก้ แสดง `userName` เป็นช่องอ่านอย่างเดียว |
 
 ---
 
@@ -152,6 +177,7 @@ export interface UpdateEmployeeBody {
   dateHire: string | null; dateExpire: string | null;
   roleId: string; organizationId: string | null;
   defaultLanguage: "T" | "E"; defaultRowPerPage: number; isEnable: "T" | "F";
+  groupIds?: string[] | null; // ไม่ส่ง / null = คงกลุ่มเดิม
 }
 
 /** ข้อความวันที่แบบเก่า → ISO ที่ PUT รับ; ว่างหรืออ่านไม่ได้ = null */

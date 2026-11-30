@@ -5,6 +5,8 @@
 
 > อ้างอิงโค้ด: `Controllers/UserManagementController.cs` (`GetAllEmployee`), `Dtos/EmployeeListRequest.cs`, `Dtos/EmployeeListItemResponse.cs`
 >
+> **ปรับ 30 พ.ย. 2026 (รอบ 3):** เพิ่ม `groups` ในแต่ละแถว และตัวกรอง `GroupId` ของเดิมไม่เปลี่ยน
+>
 > **ปรับ 30 พ.ย. 2026 (รอบ 2):** เพิ่ม `UserName`, `Firstname`, `Lastname` ค้นแยกช่อง ของเดิมไม่เปลี่ยน `Search` ยังใช้ได้
 >
 > **เพิ่มเมื่อ 30 พ.ย. 2026** ต้อง restart backend ก่อนถึงจะเรียกได้ (ตัวเก่าตอบ 404)
@@ -34,6 +36,7 @@
 | `Lastname` | string | – | ส่วนหนึ่งของนามสกุล **ไทยหรืออังกฤษ** |
 | `Search` | string | – | ช่องเดียวค้นรวม: ส่วนหนึ่งของ **username** หรือ **ชื่อเต็มไทย** (คำนำหน้า + ชื่อ + นามสกุล) ไม่สนตัวพิมพ์ ไม่สนช่องว่างในชื่อ พิมพ์ตามที่เห็นในตาราง เช่น `นายสมชาย ใจดี` ได้เลย |
 | `IsEnable` | string | – | `T` = เปิดใช้งาน, `F` = ปิดใช้งาน, **ไม่ส่ง = ทั้งหมด** |
+| `GroupId` | int | – | `id` จาก `GetEmployeeGroup` เฉพาะสมาชิกของกลุ่มนั้นโดยตรง ไม่รวมกลุ่มย่อย กลุ่มที่ไม่มี = ไม่พบข้อมูล |
 
 ช่องข้อความทั้งหมดไม่สนตัวพิมพ์เล็ก/ใหญ่ ใช้ `Search` (ช่องเดียว) **หรือ** สามช่องแยกก็พอ ไม่ต้องส่งพร้อมกัน
 ตารางไม่แสดงชื่ออังกฤษ จึงอาจเจอแถวที่ตรงเพราะชื่ออังกฤษ
@@ -62,7 +65,10 @@
       "position": "",
       "roleId": "1CE9D7882842E515C9292D42A3CC8E2F",
       "roleNameTh": "System Admin",
-      "isEnable": "T"
+      "isEnable": "T",
+      "groups": [
+        { "id": "5", "refId": "45", "name": "การคลัง… - Agent.", "isEnable": "T" }
+      ]
     }
   ],
   "meta": {
@@ -85,6 +91,7 @@
 | `roleId` | string | ใช้ในฟอร์มแก้ไข |
 | `roleNameTh` | string \| null | ชื่อบทบาท **ไม่ต้องเรียก `GetRole` เพื่อแปลงแล้ว** |
 | `isEnable` | string | `"T"` / `"F"` |
+| `groups` | array | กลุ่มของคนนี้ เรียงตามชื่อ มีได้หลายกลุ่ม รวมกลุ่มที่ปิดแล้ว ไม่มี = `[]` แต่ละตัว `{ id, refId, name, isEnable }` |
 
 ไม่มีวันเกิด, ข้อมูลติดต่อ ฯลฯ **กดแก้ไขค่อยเรียก [GetEmployeeById](GetEmployeeById.md) คนเดียว** เหมือนเดิม
 
@@ -93,7 +100,7 @@
 | HTTP | เมื่อไร | Body |
 |---|---|---|
 | 200 | สำเร็จ (รวมกรณีไม่มีข้อมูล) | ข้อ 3.1 |
-| 400 | `PageNumber` < 1, `PageSize` นอก 1–100, `IsEnable` ไม่ใช่ `T`/`F`, ค่าไม่ใช่ตัวเลข | ProblemDetails (`errors.PageNumber` / `errors.PageSize` / `errors.IsEnable`) |
+| 400 | `PageNumber` < 1, `PageSize` นอก 1–100, `IsEnable` ไม่ใช่ `T`/`F`, ค่าไม่ใช่ตัวเลข | ProblemDetails (`errors.PageNumber` / `errors.PageSize` / `errors.IsEnable` / `errors.GroupId`) |
 | 401 | ไม่มี token, token หมดอายุ หรือ logout แล้ว | ว่าง |
 
 ---
@@ -107,8 +114,16 @@
 /** GET /UserManagement/GetAllEmployee (document/GetAllEmployee.md) */
 export type EmployeeListItem = Pick<
   EmployeeResponse,
-  'id' | 'userName' | 'salutationTh' | 'firstnameTh' | 'lastnameTh' | 'position' | 'roleId' | 'isEnable'
+  'id' | 'userName' | 'salutationTh' | 'firstnameTh' | 'lastnameTh' | 'position' | 'roleId' | 'isEnable' | 'groups'
 > & { roleNameTh: string | null };
+
+// เพิ่มใน EmployeeResponse ด้วย: groups: EmployeeGroup[]
+export interface EmployeeGroup {
+  id: string;
+  refId: string;
+  name: string;
+  isEnable: 'T' | 'F';
+}
 ```
 
 ```ts

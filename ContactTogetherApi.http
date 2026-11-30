@@ -21,7 +21,7 @@ Content-Type: application/json
 
 # Add an employee - GenderId / RoleId / OrganizationId are ids from TblGender / TblRole /
 # TblOrganization; the password is hashed (legacy GCC format) before it is stored, and
-# CreatedBy/UpdatedBy come from the token's sub claim.
+# CreatedBy/UpdatedBy come from the token's sub claim. Optional groupIds, e.g. ["5"]; left out = no group.
 POST {{ContactTogetherApi_HostAddress}}/UserManagement/AddEmployee
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -56,7 +56,8 @@ Authorization: Bearer {{token}}
 # Employees of the admin table, newest first, as a PagedEnvelope of { id, userName, names, position, roleId,
 # roleNameTh, isEnable }. All optional, and all must match: UserName, Firstname, Lastname (part of the value,
 # Thai or English name), IsEnable (T/F, not sent = both), Search (user name or Thai full name in one box),
-# PageNumber (1), PageSize (20, max 100). See docs/GetAllEmployee.md.
+# GroupId (direct members), PageNumber (1), PageSize (20, max 100). Each row has the employee's groups.
+# See docs/GetAllEmployee.md.
 GET {{ContactTogetherApi_HostAddress}}/UserManagement/GetAllEmployee?UserName=nttest&Firstname=&Lastname=&IsEnable=T&PageNumber=1&PageSize=20
 Authorization: Bearer {{token}}
 
@@ -70,7 +71,8 @@ Authorization: Bearer {{token}}
 
 # Update an employee - replaces every editable field (send them all). Dates are ISO here even though
 # the GETs return month-first text. dateHire null = keep, dateExpire null = never expires. The user
-# name, password, picture and groups are not changed. Disabling your own account answers 400.
+# name, password and picture are not changed. groupIds: left out or null keeps the groups, [] removes them
+# all, a list replaces them. Disabling your own account answers 400.
 # See docs/UpdateEmployee.md.
 PUT {{ContactTogetherApi_HostAddress}}/UserManagement/UpdateEmployee?id={{login.response.body.employeeId}}
 Authorization: Bearer {{token}}
@@ -165,9 +167,43 @@ Authorization: Bearer {{token}}
 
 ###
 
-# Genders - enabled TblGender rows as [{ id, nameTh, nameEn, isDefault }]. isDefault is "T"/"F";
-# send id back as genderId when adding an account or an employee.
+# Genders - TblGender rows as [{ id, nameTh, nameEn, isDefault, isEnable }]. isDefault is "T"/"F"; send id
+# back as genderId when adding an account or an employee. Enabled rows only; isEnable=F or ALL for the
+# admin page, see docs/Gender.md.
 GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetGender
+Authorization: Bearer {{token}}
+
+###
+
+# Add a gender - nameEn left out = nameTh. isDefault T takes the default away from the other rows.
+POST {{ContactTogetherApi_HostAddress}}/ListOfValues/AddGender
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isDefault": "F"
+}
+
+###
+
+# Update a gender - nameTh, isDefault and isEnable are required. isEnable T restores a deleted gender.
+PUT {{ContactTogetherApi_HostAddress}}/ListOfValues/UpdateGender?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isDefault": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete a gender - disables it, the row is kept, even when employees or accounts use it.
+DELETE {{ContactTogetherApi_HostAddress}}/ListOfValues/DeleteGender?id=00000000000000000000000000000000
 Authorization: Bearer {{token}}
 
 ###

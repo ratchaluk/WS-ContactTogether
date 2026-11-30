@@ -24,6 +24,7 @@
 ความหมายของแต่ละ field, วันที่แบบเดือนขึ้นก่อน และการแปลง id เป็นชื่อ ดู [GetEmployeeProfile.md](GetEmployeeProfile.md) ข้อ 2–3
 
 - **ได้ทั้งคนที่เปิดและปิดใช้งาน** (`isEnable` = `"T"` / `"F"`) เพื่อให้เปิดกลับได้
+- มี `groups` (กลุ่มของพนักงาน เพิ่มเมื่อ 30 พ.ย. 2026) ใช้เป็นค่าเริ่มต้นของช่องกลุ่ม แล้วส่งกลับเป็น `groupIds` ([UpdateEmployee.md](UpdateEmployee.md) ข้อ 2.4)
 - ใช้ object นี้เป็นค่าเริ่มต้นของฟอร์มแก้ไขได้ แต่ **ต้องแปลงวันที่เป็น ISO ก่อนส่งให้ `UpdateEmployee`** ([UpdateEmployee.md](UpdateEmployee.md) ข้อ 2.2)
 
 | HTTP | เมื่อไร | Body |
