@@ -3,13 +3,16 @@
 ใช้ทำเมนู **กลุ่ม** ในหน้าผู้ดูแลระบบ: ดู เพิ่ม แก้ไข ลบ**หัวข้อกลุ่ม** (`TblUserGroup`)
 **ไม่เกี่ยวกับสมาชิก** ไม่เพิ่ม/ย้าย/ลบพนักงานในกลุ่ม
 
-> อ้างอิงโค้ด: `Controllers/ListOfValuesController.cs`, `Dtos/GroupResponse.cs`, `Dtos/CreateGroupRequest.cs`, `Dtos/UpdateGroupRequest.cs`
+> อ้างอิงโค้ด: `Controllers/AdminController.cs`, `Dtos/GroupResponse.cs`, `Dtos/CreateGroupRequest.cs`, `Dtos/UpdateGroupRequest.cs`
 >
 > **เพิ่มเมื่อ 30 พ.ย. 2026** ต้อง restart backend ก่อน (ตัวเก่าตอบ 404)
+>
+> **ย้ายจาก `/ListOfValues/` มาที่ `/Admin/` วันเดียวกัน** path เก่าตอบ 404 แล้ว แก้ที่ `lib/group/client.ts` (`fetch` และ `label` ใน `call()`)
+> กติกาและรูปแบบข้อมูลไม่เปลี่ยน
 
 ## 1. ภาพรวม
 
-URL จาก Next.js ขึ้นต้นด้วย `/api/backend/ListOfValues/` ทุกตัว**ต้องใช้ token** (`proxy.ts` แนบให้)
+URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` ทุกตัว**ต้องใช้ token** (`proxy.ts` แนบให้)
 
 | ทำอะไร | Method และ path | สำเร็จ |
 |---|---|---|
@@ -18,7 +21,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/ListOfValu
 | แก้ไข / เปิดกลับ | `PUT UpdateGroup?id=` | 200 `GroupItem` |
 | ลบ (ปิดใช้งาน) | `DELETE DeleteGroup?id=` | 200 `GroupItem` |
 
-**ใช้ `GetGroup` เฉพาะหน้าจัดการ** drop-down ในฟอร์มส่งต่องานใช้ `GetEmployeeGroup` เหมือนเดิม ([GetEmployeeGroup.md](GetEmployeeGroup.md))
+**ใช้ `GetGroup` เฉพาะหน้าจัดการ** drop-down ในฟอร์มส่งต่องานใช้ `ListOfValues/GetEmployeeGroup` เหมือนเดิม ([GetEmployeeGroup.md](GetEmployeeGroup.md))
 เพราะ `GetGroup` มีกลุ่มที่ปิดแล้วและกลุ่มที่เลือกใช้ไม่ได้ปนอยู่
 
 ## 2. `GroupItem`
@@ -92,7 +95,7 @@ export interface GroupItem {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api/backend/ListOfValues/${path}`, {
+  const res = await fetch(`/api/backend/Admin/${path}`, {
     method,
     cache: 'no-store',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,

@@ -1,25 +1,28 @@
 # จัดการเพศ (`GetGender` / `AddGender` / `UpdateGender` / `DeleteGender`) สำหรับ Frontend
 
-ใช้ทำเมนู **เพศ** ในหน้าผู้ดูแลระบบ และ drop-down เพศในฟอร์มผู้ใช้งาน/ผู้ติดต่อ (`TblGender`) รูปแบบเดียวกับ [Group.md](Group.md)
+ใช้ทำเมนู **เพศ** ในหน้าผู้ดูแลระบบ (`TblGender`) รูปแบบเดียวกับ [Group.md](Group.md)
 
-> อ้างอิงโค้ด: `Controllers/ListOfValuesController.cs`, `Dtos/GenderResponse.cs`, `Dtos/CreateGenderRequest.cs`, `Dtos/UpdateGenderRequest.cs`
+> อ้างอิงโค้ด: `Controllers/AdminController.cs`, `Dtos/AdminGenderResponse.cs`, `Dtos/CreateGenderRequest.cs`, `Dtos/UpdateGenderRequest.cs`
 >
-> **เพิ่มเมื่อ 30 พ.ย. 2026** ต้อง restart backend ก่อน (ตัวเก่าตอบ 404 และ `GetGender` ไม่สนใจ `isEnable`)
-> `GetGender` แบบเดิม (ไม่ส่งอะไร) ได้รายการเท่าเดิม แค่มี field `isEnable` เพิ่ม
+> **เพิ่มเมื่อ 30 พ.ย. 2026** ต้อง restart backend ก่อน (ตัวเก่าตอบ 404)
+>
+> **ย้ายจาก `/ListOfValues/` มาที่ `/Admin/` วันเดียวกัน** ฉบับก่อนหน้าของเอกสารนี้ใช้ path เก่าและ `isEnable=ALL` ให้ใช้ตามฉบับนี้
 
 ## 1. ภาพรวม
 
-URL จาก Next.js ขึ้นต้นด้วย `/api/backend/ListOfValues/` ทุกตัว**ต้องใช้ token** (`proxy.ts` แนบให้)
+URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` ทุกตัว**ต้องใช้ token** (`proxy.ts` แนบให้)
 
 | ทำอะไร | Method และ path | สำเร็จ |
 |---|---|---|
-| ดู (drop-down) | `GET GetGender` | 200 `GenderItem[]` เฉพาะที่เปิดใช้งาน |
-| ดู (หน้าจัดการ) | `GET GetGender?isEnable=ALL` | 200 `GenderItem[]` รวมที่ปิดแล้ว |
-| เพิ่ม | `POST AddGender` | 201 `GenderItem` |
-| แก้ไข / เปิดกลับ | `PUT UpdateGender?id=` | 200 `GenderItem` |
-| ลบ (ปิดใช้งาน) | `DELETE DeleteGender?id=` | 200 `GenderItem` |
+| ดู | `GET GetGender` | 200 `AdminGender[]` รวมที่ปิดแล้ว |
+| เพิ่ม | `POST AddGender` | 201 `AdminGender` |
+| แก้ไข / เปิดกลับ | `PUT UpdateGender?id=` | 200 `AdminGender` |
+| ลบ (ปิดใช้งาน) | `DELETE DeleteGender?id=` | 200 `AdminGender` |
 
-## 2. `GenderItem`
+**drop-down เพศในฟอร์มใช้ `GET /ListOfValues/GetGender` เหมือนเดิมทุกอย่าง** (เฉพาะที่เปิดใช้งาน `{ id, nameTh, nameEn, isDefault }`)
+ใช้ `/Admin/GetGender` เฉพาะหน้าจัดการ เพราะมีแถวที่ปิดแล้วปนอยู่
+
+## 2. `AdminGender`
 
 ```json
 { "id": "C833A9E6D354B2AC350A50CFB41852A8", "nameTh": "ชาย", "nameEn": "Male", "isDefault": "F", "isEnable": "T" }
@@ -37,7 +40,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/ListOfValu
 
 ### 3.1 `GET GetGender?isEnable=`
 
-ไม่ส่งหรือ `T` = เปิดใช้งาน, `F` = ปิดแล้ว, `ALL` = ทั้งหมด เรียงตามชื่อไทย ไม่แบ่งหน้า (ตอนนี้ 3 แถว)
+ไม่บังคับ: `T` = เปิด, `F` = ปิด, ไม่ส่ง = ทั้งหมด เรียงตามชื่อไทย ไม่แบ่งหน้า (ตอนนี้ 3 แถว)
 
 ### 3.2 `POST AddGender`
 
@@ -68,7 +71,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/ListOfValu
 
 - ไม่ขึ้นใน drop-down อีก
 - พนักงาน/ผู้ติดต่อเดิมยังเก็บ `genderId` นี้ และบันทึกซ้ำได้ ผลค้นหาผู้ติดต่อและรายงานยังแสดงชื่อ
-- หน้าที่แปลงชื่อเองจาก `GetGender` (เช่น `/profile`) จะหาไม่เจอและแสดง "-"
+- หน้าที่แปลงชื่อเองจาก `ListOfValues/GetGender` (เช่น `/profile`) จะหาไม่เจอและแสดง "-"
 - ลบตัวที่เป็นค่าเริ่มต้น = ไม่มีตัวไหนถูกเลือกให้ก่อน จนกว่าจะตั้งตัวอื่น
 
 ### 3.5 ค่าเริ่มต้น
@@ -86,8 +89,8 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/ListOfValu
 ## 5. โค้ดตัวอย่าง
 
 ```ts
-// types/lookup.ts: เพิ่ม isEnable ใน GenderItem
-export interface GenderItem {
+// GenderItem ใน types/lookup.ts (drop-down) ไม่ต้องแก้
+export interface AdminGender {
   id: string;
   nameTh: string;
   nameEn: string | null;
@@ -96,7 +99,7 @@ export interface GenderItem {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api/backend/ListOfValues/${path}`, {
+  const res = await fetch(`/api/backend/Admin/${path}`, {
     method,
     cache: 'no-store',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -109,12 +112,12 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 type GenderBody = { nameTh: string; nameEn?: string | null; isDefault: 'T' | 'F' };
 
-export const getAllGenders = () => call<GenderItem[]>('GET', 'GetGender?isEnable=ALL');
-export const addGender = (b: GenderBody) => call<GenderItem>('POST', 'AddGender', b);
+export const getGenders = () => call<AdminGender[]>('GET', 'GetGender');
+export const addGender = (b: GenderBody) => call<AdminGender>('POST', 'AddGender', b);
 export const updateGender = (id: string, b: GenderBody & { isEnable: 'T' | 'F' }) =>
-  call<GenderItem>('PUT', `UpdateGender?id=${encodeURIComponent(id)}`, b);
+  call<AdminGender>('PUT', `UpdateGender?id=${encodeURIComponent(id)}`, b);
 export const deleteGender = (id: string) =>
-  call<GenderItem>('DELETE', `DeleteGender?id=${encodeURIComponent(id)}`);
+  call<AdminGender>('DELETE', `DeleteGender?id=${encodeURIComponent(id)}`);
 ```
 
 หลังเพิ่ม/แก้/ลบ ให้เรียก `loadLookup('GetGender', true)` ด้วย เพราะ drop-down เพศ cache รายการไว้

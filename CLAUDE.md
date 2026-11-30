@@ -121,10 +121,7 @@ these with free-form Thai messages.
   and replaces the groups only when `groupIds` is sent, because null means keep), `AccountController` (`POST accounts`,
   `GET by-phone`), and `ListOfValuesController` (`GET channels`, lookup lists for UI drop-downs;
   `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form;
-  `AddGender`/`UpdateGender`/`DeleteGender` manage `TblGender` (delete means `IsEnable = F`, and setting
-  `isDefault` clears it on the other rows, under an app lock);
-  `GetGroup`/`AddGroup`/`UpdateGroup`/`DeleteGroup` manage `TblUserGroup` rows for the admin page, where
-  delete means `Enable = F` and the next `GroupId` is taken under an app lock).
+  read-only, so master-data writes belong in `AdminController`).
   These set the house style: namespaced DTOs in `Dtos/`, `[ProducesResponseType]`, a
   `CancellationToken`, `AsNoTracking()` for reads, `ValidationProblem(ModelState)` for bad input,
   and `MessageResponse` for other errors. Because the schema has no FKs, these controllers check
@@ -203,7 +200,20 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   reopen). **Any new code that changes `TblActivity.OwnerId`/`IsReceived`/`IsEnable`/`StatusId`, or a
   service's open/closed state, must call it too.** Frontend guide: [docs/InboxStream.md](docs/InboxStream.md).
   Backend walkthrough of the whole controller: [docs/HomeController.md](docs/HomeController.md).
-- `AdminController` is an empty shell. `WeatherForecastController` + [WeatherForecast.cs](WeatherForecast.cs)
+- `AdminController` (`[Authorize]` on the class, no role check yet): master data of the admin page, all in
+  one file. `GetGroup`/`AddGroup`/`UpdateGroup`/`DeleteGroup` manage `TblUserGroup` (delete means
+  `Enable = F`; the next `GroupId` is taken under an app lock).
+  `GetGender`/`AddGender`/`UpdateGender`/`DeleteGender` do the same for `TblGender` (delete means `IsEnable = F`; setting `isDefault`
+  clears it on the other rows, under an app lock), and `…Channel` for `TblChannel` by the same rules, plus
+  `remark` (the call page's regular expression; null keeps it on update). `…Status` manage `TblStatus` (two
+  levels per `StatusType`; one default per sibling group; `RefId`, `StatusType` and `IsType` never change, because
+  `IsType` decides whether services are open; the last enabled `ACTIVITY`/`CLOSE` status, which `AddNewService`
+  needs, cannot be disabled). `…Level` manage `TblLevel` (one default per `LevelType`, which never changes).
+  `…ServiceType` manage `TblCategory` (all three `CategoryType` trees; depth is capped for `CONTACT` and
+  `ACTIVITY`; `ServicesController.InitialOperationCategoryId` cannot be disabled; reports 05/06 and the frontend
+  match some category names, see [docs/ServiceType.md](docs/ServiceType.md)). Their `GetXxx` include disabled rows, unlike the drop-down
+  lists of `ListOfValuesController`. Employees stay in `UserManagementController`.
+- `WeatherForecastController` + [WeatherForecast.cs](WeatherForecast.cs)
   are leftover template code and can be deleted.
 
 When inserting rows, follow the existing conventions. Leave `Id` unset (see **Keys** below), and
@@ -275,7 +285,8 @@ These are quirks of the existing schema. Do not "clean them up" in the models:
 - **Dates are mixed.** `TblService.Created`/`Updated`/`DateOpened`/`DateClosed`/`OnScene` and
   `TblContact.ContactStart`/`ContactEnd` are `datetime2(0)` (`DateTime?`) holding Thai local time, so
   compare them as `DateTime`. They used to be text, and copies of the database that still have text
-  columns no longer match these models. Other date columns (`TblAccount`, `TblEmployee`, …) are still
+  columns no longer match these models. `TblStatus.Created`/`Updated` are text too, but
+  as `2011-06-06 15:13:35.0000000`. Other date columns (`TblAccount`, `TblEmployee`, …) are still
   month-first text such as `05/30/2024 15:26`, which the legacy application parses. Write them with
   the `LegacyDateFormat` constant of `AccountController`/`UserManagementController`, and filter them
   in SQL with `ApplicationDbContext.ParseLegacyDate`.

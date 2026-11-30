@@ -4,6 +4,8 @@
 ของฟอร์มเปิดเรื่อง แล้วส่ง `id` ที่ผู้ใช้เลือกเป็น `statusId` ของ `POST /Services/AddNewService` ได้เลย
 
 > อ้างอิงโค้ด: `Controllers/ListOfValuesController.cs` (`GetStatus`), `Dtos/StatusResponse.cs`, `Helper/StatusTypes.cs`
+>
+> เพิ่ม/แก้ไข/ลบสถานะ และดูแถวที่ปิดแล้ว ใช้ [Status.md](Status.md)
 
 > **เปลี่ยนแปลง (17 พ.ย. 2026):** ไม่ส่ง query ตอนนี้ได้สถานะประเภท `SERVICE` ทั้งหมดเป็นรายการเดียว
 > (เดิมได้ `ACTIVITY`) และไม่มี field `children` แล้ว

@@ -112,7 +112,7 @@ response ให้แค่ id ใช้ endpoint ของ `ListOfValues` เ�
 
 | ข้อมูล | Endpoint | Response (array) | จับคู่กับ |
 |---|---|---|---|
-| เพศ | `GET /ListOfValues/GetGender` | `{ id, nameTh, nameEn, isDefault, isEnable }` ([Gender.md](Gender.md)) | `genderId` |
+| เพศ | `GET /ListOfValues/GetGender` | `{ id, nameTh, nameEn, isDefault }` | `genderId` |
 | บทบาท | `GET /ListOfValues/GetRole` | `{ id, nameTh, nameEn, levelSecretId, isDefault, isAdmin }` | `roleId` |
 | หน่วยงาน | `GET /ListOfValues/GetOrganization` | `{ id, refId, nameTh, nameEn }` ([GetOrganization.md](GetOrganization.md)) | `organizationId` |
 
