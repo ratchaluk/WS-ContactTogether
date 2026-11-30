@@ -17,7 +17,8 @@ using Microsoft.Net.Http.Headers;
 
 namespace ContactTogetherApi.Controllers;
 
-/// <summary>รายการข้อมูลอ้างอิงสำหรับ drop-down ในหน้าจอ และการจัดการกลุ่ม (<c>TblUserGroup</c>) ของหน้าผู้ดูแลระบบ</summary>
+/// <summary>รายการข้อมูลอ้างอิงสำหรับ drop-down ในหน้าจอ และการจัดการกลุ่ม (<c>TblUserGroup</c>) กับเพศ
+/// (<c>TblGender</c>) ของหน้าผู้ดูแลระบบ</summary>
 [ApiController]
 [Route("[controller]")]
 public class ListOfValuesController : ControllerBase
@@ -409,28 +410,190 @@ public class ListOfValuesController : ControllerBase
         return Ok(areas);
     }
 
-    /// <summary>คืนรายการเพศ (<c>TblGender</c>) ที่เปิดใช้งาน สำหรับ drop-down เพศ</summary>
+    /// <summary>
+    /// คืนรายการเพศ (<c>TblGender</c>) เรียงตามชื่อ ไม่ส่ง <paramref name="isEnable"/> = เฉพาะที่เปิดใช้งาน สำหรับ drop-down
+    /// หน้าจัดการส่ง <c>F</c> = เฉพาะที่ปิด หรือ <c>ALL</c> = ทั้งหมด
+    /// </summary>
     [HttpGet("GetGender")]
     [Authorize]
     [ProducesResponseType(typeof(IEnumerable<GenderResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GetGender(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetGender([FromQuery] string? isEnable, CancellationToken cancellationToken)
     {
-        var genders = await _db.TblGenders
-            .AsNoTracking()
-            .Where(g => g.IsEnable == "T")
+        var enable = string.IsNullOrWhiteSpace(isEnable) ? "T" : isEnable.Trim().ToUpperInvariant();
+        if (enable is not ("T" or "F" or "ALL"))
+        {
+            ModelState.AddModelError(nameof(isEnable), "isEnable must be 'T', 'F' or 'ALL'.");
+            return ValidationProblem(ModelState);
+        }
+
+        var query = _db.TblGenders.AsNoTracking();
+        if (enable != "ALL")
+        {
+            query = query.Where(g => g.IsEnable == enable);
+        }
+
+        var genders = await query
             .OrderBy(g => g.NameTh)
-            .Select(g => new GenderResponse
-            {
-                Id = g.Id,
-                NameTh = g.NameTh,
-                NameEn = g.NameEn,
-                IsDefault = g.IsDefault,
-            })
+            .ThenBy(g => g.Id)
             .ToListAsync(cancellationToken);
 
-        return Ok(genders);
+        return Ok(genders.Select(ToGenderResponse));
     }
+
+    /// <summary>
+    /// เพิ่มเพศ (<c>TblGender</c>) ที่เปิดใช้งาน ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
+    /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
+    /// </summary>
+    [HttpPost("AddGender")]
+    [Authorize]
+    [ProducesResponseType(typeof(GenderResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> AddGender([FromBody] CreateGenderRequest request, CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        var now = LegacyNow();
+        var gender = new TblGender
+        {
+            NameTh = request.NameTh!.Trim(),
+            NameEn = NameEnOrTh(request.NameEn, request.NameTh),
+            IsDefault = request.IsDefault!,
+            IsEnable = "T",
+            Created = now,
+            CreatedBy = actingEmployeeId,
+            Updated = now,
+            UpdatedBy = actingEmployeeId,
+        };
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockGendersAsync(cancellationToken);
+
+        _db.TblGenders.Add(gender);
+        await _db.SaveChangesAsync(cancellationToken);
+        await ClearOtherDefaultGendersAsync(gender, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, ToGenderResponse(gender));
+    }
+
+    /// <summary>
+    /// แก้ชื่อ ค่าเริ่มต้น และสถานะเปิด/ปิดของเพศ ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
+    /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
+    /// </summary>
+    [HttpPut("UpdateGender")]
+    [Authorize]
+    [ProducesResponseType(typeof(GenderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> UpdateGender(
+        [FromQuery, Required] string? id,
+        [FromBody] UpdateGenderRequest request,
+        CancellationToken cancellationToken) =>
+        ChangeGenderAsync(
+            id!,
+            gender =>
+            {
+                gender.NameTh = request.NameTh!.Trim();
+                gender.NameEn = NameEnOrTh(request.NameEn, request.NameTh);
+                gender.IsDefault = request.IsDefault!;
+                gender.IsEnable = request.IsEnable!;
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// ลบเพศโดยปิดใช้งาน (<c>IsEnable = F</c>) แถวยังอยู่เหมือนระบบเดิม พนักงานและผู้ติดต่อที่ใช้เพศนี้ไม่เปลี่ยน
+    /// เปิดกลับด้วย <c>UpdateGender</c>
+    /// </summary>
+    [HttpDelete("DeleteGender")]
+    [Authorize]
+    [ProducesResponseType(typeof(GenderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteGender([FromQuery, Required] string? id, CancellationToken cancellationToken) =>
+        ChangeGenderAsync(id!, gender => gender.IsEnable = "F", cancellationToken);
+
+    private async Task<IActionResult> ChangeGenderAsync(
+        string id,
+        Action<TblGender> change,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockGendersAsync(cancellationToken);
+
+        var gender = await _db.TblGenders.FirstOrDefaultAsync(g => g.Id == id, cancellationToken);
+        if (gender is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลเพศ"));
+        }
+
+        change(gender);
+
+        // Saving values that did not change keeps the row's Updated.
+        if (_db.Entry(gender).State == EntityState.Modified)
+        {
+            gender.Updated = LegacyNow();
+            gender.UpdatedBy = actingEmployeeId;
+            await _db.SaveChangesAsync(cancellationToken);
+            await ClearOtherDefaultGendersAsync(gender, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return Ok(ToGenderResponse(gender));
+    }
+
+    /// <summary>
+    /// ค่าเริ่มต้นมีได้ตัวเดียว รวมตัวที่ปิดใช้งาน เพื่อไม่ให้มีสองตัวเมื่อเปิดกลับ
+    /// ไม่แก้ <c>Updated</c> ของแถวอื่นตามระบบเดิม
+    /// </summary>
+    private async Task ClearOtherDefaultGendersAsync(TblGender gender, CancellationToken cancellationToken)
+    {
+        if (gender.IsDefault != "T")
+        {
+            return;
+        }
+
+        await _db.TblGenders
+            .Where(g => g.Id != gender.Id && g.IsDefault == "T")
+            .ExecuteUpdateAsync(set => set.SetProperty(g => g.IsDefault, "F"), cancellationToken);
+    }
+
+    /// <summary>ให้คำขอที่เขียน <c>TblGender</c> ทำทีละคำขอ จนกว่า transaction จะจบ ค่าเริ่มต้นจึงไม่ซ้ำ</summary>
+    private Task LockGendersAsync(CancellationToken cancellationToken) =>
+        _db.Database.ExecuteSqlRawAsync(
+            "EXEC sp_getapplock @Resource = 'TblGender', @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+            cancellationToken);
+
+    // Created/Updated of TblGender are text that the legacy application parses month first.
+    private static string LegacyNow() =>
+        DateTime.Now.ToString(UserManagementController.LegacyDateFormat, CultureInfo.InvariantCulture);
+
+    private static string NameEnOrTh(string? nameEn, string nameTh) =>
+        (string.IsNullOrWhiteSpace(nameEn) ? nameTh : nameEn).Trim();
+
+    private static GenderResponse ToGenderResponse(TblGender gender) => new()
+    {
+        Id = gender.Id,
+        NameTh = gender.NameTh,
+        NameEn = gender.NameEn,
+        IsDefault = gender.IsDefault,
+        IsEnable = gender.IsEnable,
+    };
 
     /// <summary>
     /// คืนรายการที่มาข้อมูล (<c>TblReference</c>) ที่เปิดใช้งาน สำหรับ drop-down "ที่มาข้อมูล" ตอนเปิดเรื่อง
