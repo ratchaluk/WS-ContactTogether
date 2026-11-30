@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ContactTogetherApi.Dtos;
 
-/// <summary>Body of <c>POST /ListOfValues/AddGender</c>. The new gender is enabled.</summary>
+/// <summary>Body of <c>POST /Admin/AddGender</c>. The new gender is enabled.</summary>
 public class CreateGenderRequest
 {
     [Required]

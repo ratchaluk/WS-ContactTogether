@@ -6,19 +6,16 @@ using System.Text.Json;
 using ContactTogetherApi.Data;
 using ContactTogetherApi.Dtos;
 using ContactTogetherApi.Helper;
-using ContactTogetherApi.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Primitives;
-using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.Net.Http.Headers;
 
 namespace ContactTogetherApi.Controllers;
 
-/// <summary>รายการข้อมูลอ้างอิงสำหรับ drop-down ในหน้าจอ และการจัดการกลุ่ม (<c>TblUserGroup</c>) กับเพศ
-/// (<c>TblGender</c>) ของหน้าผู้ดูแลระบบ</summary>
+/// <summary>รายการข้อมูลอ้างอิง (อ่านอย่างเดียว) สำหรับ drop-down ในหน้าจอ</summary>
 [ApiController]
 [Route("[controller]")]
 public class ListOfValuesController : ControllerBase
@@ -410,190 +407,28 @@ public class ListOfValuesController : ControllerBase
         return Ok(areas);
     }
 
-    /// <summary>
-    /// คืนรายการเพศ (<c>TblGender</c>) เรียงตามชื่อ ไม่ส่ง <paramref name="isEnable"/> = เฉพาะที่เปิดใช้งาน สำหรับ drop-down
-    /// หน้าจัดการส่ง <c>F</c> = เฉพาะที่ปิด หรือ <c>ALL</c> = ทั้งหมด
-    /// </summary>
+    /// <summary>คืนรายการเพศ (<c>TblGender</c>) ที่เปิดใช้งาน สำหรับ drop-down เพศ</summary>
     [HttpGet("GetGender")]
     [Authorize]
     [ProducesResponseType(typeof(IEnumerable<GenderResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GetGender([FromQuery] string? isEnable, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetGender(CancellationToken cancellationToken)
     {
-        var enable = string.IsNullOrWhiteSpace(isEnable) ? "T" : isEnable.Trim().ToUpperInvariant();
-        if (enable is not ("T" or "F" or "ALL"))
-        {
-            ModelState.AddModelError(nameof(isEnable), "isEnable must be 'T', 'F' or 'ALL'.");
-            return ValidationProblem(ModelState);
-        }
-
-        var query = _db.TblGenders.AsNoTracking();
-        if (enable != "ALL")
-        {
-            query = query.Where(g => g.IsEnable == enable);
-        }
-
-        var genders = await query
+        var genders = await _db.TblGenders
+            .AsNoTracking()
+            .Where(g => g.IsEnable == "T")
             .OrderBy(g => g.NameTh)
-            .ThenBy(g => g.Id)
+            .Select(g => new GenderResponse
+            {
+                Id = g.Id,
+                NameTh = g.NameTh,
+                NameEn = g.NameEn,
+                IsDefault = g.IsDefault,
+            })
             .ToListAsync(cancellationToken);
 
-        return Ok(genders.Select(ToGenderResponse));
+        return Ok(genders);
     }
-
-    /// <summary>
-    /// เพิ่มเพศ (<c>TblGender</c>) ที่เปิดใช้งาน ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
-    /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
-    /// </summary>
-    [HttpPost("AddGender")]
-    [Authorize]
-    [ProducesResponseType(typeof(GenderResponse), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> AddGender([FromBody] CreateGenderRequest request, CancellationToken cancellationToken)
-    {
-        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        if (string.IsNullOrEmpty(actingEmployeeId))
-        {
-            return NoEmployee();
-        }
-
-        var now = LegacyNow();
-        var gender = new TblGender
-        {
-            NameTh = request.NameTh!.Trim(),
-            NameEn = NameEnOrTh(request.NameEn, request.NameTh),
-            IsDefault = request.IsDefault!,
-            IsEnable = "T",
-            Created = now,
-            CreatedBy = actingEmployeeId,
-            Updated = now,
-            UpdatedBy = actingEmployeeId,
-        };
-
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-        await LockGendersAsync(cancellationToken);
-
-        _db.TblGenders.Add(gender);
-        await _db.SaveChangesAsync(cancellationToken);
-        await ClearOtherDefaultGendersAsync(gender, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-
-        return StatusCode(StatusCodes.Status201Created, ToGenderResponse(gender));
-    }
-
-    /// <summary>
-    /// แก้ชื่อ ค่าเริ่มต้น และสถานะเปิด/ปิดของเพศ ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
-    /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
-    /// </summary>
-    [HttpPut("UpdateGender")]
-    [Authorize]
-    [ProducesResponseType(typeof(GenderResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
-    public Task<IActionResult> UpdateGender(
-        [FromQuery, Required] string? id,
-        [FromBody] UpdateGenderRequest request,
-        CancellationToken cancellationToken) =>
-        ChangeGenderAsync(
-            id!,
-            gender =>
-            {
-                gender.NameTh = request.NameTh!.Trim();
-                gender.NameEn = NameEnOrTh(request.NameEn, request.NameTh);
-                gender.IsDefault = request.IsDefault!;
-                gender.IsEnable = request.IsEnable!;
-            },
-            cancellationToken);
-
-    /// <summary>
-    /// ลบเพศโดยปิดใช้งาน (<c>IsEnable = F</c>) แถวยังอยู่เหมือนระบบเดิม พนักงานและผู้ติดต่อที่ใช้เพศนี้ไม่เปลี่ยน
-    /// เปิดกลับด้วย <c>UpdateGender</c>
-    /// </summary>
-    [HttpDelete("DeleteGender")]
-    [Authorize]
-    [ProducesResponseType(typeof(GenderResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
-    public Task<IActionResult> DeleteGender([FromQuery, Required] string? id, CancellationToken cancellationToken) =>
-        ChangeGenderAsync(id!, gender => gender.IsEnable = "F", cancellationToken);
-
-    private async Task<IActionResult> ChangeGenderAsync(
-        string id,
-        Action<TblGender> change,
-        CancellationToken cancellationToken)
-    {
-        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        if (string.IsNullOrEmpty(actingEmployeeId))
-        {
-            return NoEmployee();
-        }
-
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-        await LockGendersAsync(cancellationToken);
-
-        var gender = await _db.TblGenders.FirstOrDefaultAsync(g => g.Id == id, cancellationToken);
-        if (gender is null)
-        {
-            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลเพศ"));
-        }
-
-        change(gender);
-
-        // Saving values that did not change keeps the row's Updated.
-        if (_db.Entry(gender).State == EntityState.Modified)
-        {
-            gender.Updated = LegacyNow();
-            gender.UpdatedBy = actingEmployeeId;
-            await _db.SaveChangesAsync(cancellationToken);
-            await ClearOtherDefaultGendersAsync(gender, cancellationToken);
-        }
-
-        await transaction.CommitAsync(cancellationToken);
-
-        return Ok(ToGenderResponse(gender));
-    }
-
-    /// <summary>
-    /// ค่าเริ่มต้นมีได้ตัวเดียว รวมตัวที่ปิดใช้งาน เพื่อไม่ให้มีสองตัวเมื่อเปิดกลับ
-    /// ไม่แก้ <c>Updated</c> ของแถวอื่นตามระบบเดิม
-    /// </summary>
-    private async Task ClearOtherDefaultGendersAsync(TblGender gender, CancellationToken cancellationToken)
-    {
-        if (gender.IsDefault != "T")
-        {
-            return;
-        }
-
-        await _db.TblGenders
-            .Where(g => g.Id != gender.Id && g.IsDefault == "T")
-            .ExecuteUpdateAsync(set => set.SetProperty(g => g.IsDefault, "F"), cancellationToken);
-    }
-
-    /// <summary>ให้คำขอที่เขียน <c>TblGender</c> ทำทีละคำขอ จนกว่า transaction จะจบ ค่าเริ่มต้นจึงไม่ซ้ำ</summary>
-    private Task LockGendersAsync(CancellationToken cancellationToken) =>
-        _db.Database.ExecuteSqlRawAsync(
-            "EXEC sp_getapplock @Resource = 'TblGender', @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
-            cancellationToken);
-
-    // Created/Updated of TblGender are text that the legacy application parses month first.
-    private static string LegacyNow() =>
-        DateTime.Now.ToString(UserManagementController.LegacyDateFormat, CultureInfo.InvariantCulture);
-
-    private static string NameEnOrTh(string? nameEn, string nameTh) =>
-        (string.IsNullOrWhiteSpace(nameEn) ? nameTh : nameEn).Trim();
-
-    private static GenderResponse ToGenderResponse(TblGender gender) => new()
-    {
-        Id = gender.Id,
-        NameTh = gender.NameTh,
-        NameEn = gender.NameEn,
-        IsDefault = gender.IsDefault,
-        IsEnable = gender.IsEnable,
-    };
 
     /// <summary>
     /// คืนรายการที่มาข้อมูล (<c>TblReference</c>) ที่เปิดใช้งาน สำหรับ drop-down "ที่มาข้อมูล" ตอนเปิดเรื่อง
@@ -873,204 +708,6 @@ public class ListOfValuesController : ControllerBase
             NameTh = FullNameTh(e.SalutationTh, e.FirstnameTh, e.LastnameTh),
         }));
     }
-
-    /// <summary>
-    /// คืนกลุ่ม (<c>TblUserGroup</c>) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการเรียบเรียงตามชื่อ สำหรับหน้าจัดการกลุ่ม
-    /// ส่ง <paramref name="isEnable"/> เป็น <c>T</c> หรือ <c>F</c> เพื่อกรอง ต่างจาก <c>GetEmployeeGroup</c>
-    /// ที่ส่งเฉพาะกลุ่มที่เลือกใช้ได้
-    /// </summary>
-    [HttpGet("GetGroup")]
-    [Authorize]
-    [ProducesResponseType(typeof(IEnumerable<GroupResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GetGroup([FromQuery] string? isEnable, CancellationToken cancellationToken)
-    {
-        var enable = string.IsNullOrWhiteSpace(isEnable) ? null : isEnable.Trim().ToUpperInvariant();
-        if (enable is not (null or "T" or "F"))
-        {
-            ModelState.AddModelError(nameof(isEnable), "isEnable must be 'T' or 'F'.");
-            return ValidationProblem(ModelState);
-        }
-
-        var query = _db.TblUserGroups.AsNoTracking();
-        if (enable is not null)
-        {
-            query = query.Where(g => g.Enable == enable);
-        }
-
-        // Names repeat, so GroupId makes the order stable.
-        var groups = await query
-            .OrderBy(g => g.GroupName)
-            .ThenBy(g => g.GroupId)
-            .ToListAsync(cancellationToken);
-
-        return Ok(groups.Select(ToGroupResponse));
-    }
-
-    /// <summary>
-    /// เพิ่มกลุ่ม (<c>TblUserGroup</c>) ที่เปิดใช้งาน ไม่ส่ง <c>refId</c> = กลุ่มหลัก ส่ง = กลุ่มย่อยของกลุ่มหลักนั้น
-    /// ซึ่งต้องเป็นกลุ่มหลักที่เปิดใช้งาน (มีได้ 2 ชั้น) ไม่เกี่ยวกับสมาชิกของกลุ่ม
-    /// </summary>
-    [HttpPost("AddGroup")]
-    [Authorize]
-    [ProducesResponseType(typeof(GroupResponse), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> AddGroup([FromBody] CreateGroupRequest request, CancellationToken cancellationToken)
-    {
-        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        if (string.IsNullOrEmpty(actingEmployeeId))
-        {
-            return NoEmployee();
-        }
-
-        // TblUserGroup.GroupId is not generated by the DB. The lock makes concurrent requests take numbers
-        // one at a time, and keeps a main group from being disabled while a sub-group is added to it.
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-        await LockGroupsAsync(cancellationToken);
-
-        int? refId = null;
-        if (!string.IsNullOrWhiteSpace(request.RefId))
-        {
-            var isNumber = int.TryParse(
-                request.RefId.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var parentId);
-            if (!isNumber || !await _db.TblUserGroups.AsNoTracking().AnyAsync(
-                    g => g.GroupId == parentId && g.RefGroupId == g.GroupId && g.Enable == "T", cancellationToken))
-            {
-                ModelState.AddModelError(
-                    nameof(request.RefId), $"No enabled main group with id '{request.RefId.Trim()}'.");
-                return ValidationProblem(ModelState);
-            }
-
-            refId = parentId;
-        }
-
-        var id = (await _db.TblUserGroups.MaxAsync(g => (int?)g.GroupId, cancellationToken) ?? 0) + 1;
-        var now = DateTime.Now;
-        var group = new TblUserGroup
-        {
-            GroupId = id,
-            RefGroupId = refId ?? id,
-            GroupName = request.Name!.Trim(),
-            IsDefault = request.IsDefault,
-            Enable = "T",
-            Created = now,
-            CreatedBy = actingEmployeeId,
-            LastUpdated = now,
-            LastUpdatedBy = actingEmployeeId,
-        };
-
-        _db.TblUserGroups.Add(group);
-        await _db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-
-        return StatusCode(StatusCodes.Status201Created, ToGroupResponse(group));
-    }
-
-    /// <summary>
-    /// แก้ชื่อ ค่าเริ่มต้น และสถานะเปิด/ปิดของกลุ่ม ย้ายไปกลุ่มหลักอื่นไม่ได้
-    /// ปิดกลุ่มหลักที่ยังมีกลุ่มย่อยเปิดใช้งานอยู่ไม่ได้ (409)
-    /// </summary>
-    [HttpPut("UpdateGroup")]
-    [Authorize]
-    [ProducesResponseType(typeof(GroupResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
-    public Task<IActionResult> UpdateGroup(
-        [FromQuery, Required] int? id,
-        [FromBody] UpdateGroupRequest request,
-        CancellationToken cancellationToken) =>
-        ChangeGroupAsync(
-            id!.Value,
-            group =>
-            {
-                group.GroupName = request.Name!.Trim();
-                group.IsDefault = request.IsDefault;
-                group.Enable = request.IsEnable;
-            },
-            cancellationToken);
-
-    /// <summary>
-    /// ลบกลุ่มโดยปิดใช้งาน (<c>Enable = F</c>) แถวยังอยู่เหมือนระบบเดิม เปิดกลับด้วย <c>UpdateGroup</c>
-    /// ปิดกลุ่มหลักที่ยังมีกลุ่มย่อยเปิดใช้งานอยู่ไม่ได้ (409)
-    /// </summary>
-    [HttpDelete("DeleteGroup")]
-    [Authorize]
-    [ProducesResponseType(typeof(GroupResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
-    public Task<IActionResult> DeleteGroup([FromQuery, Required] int? id, CancellationToken cancellationToken) =>
-        ChangeGroupAsync(id!.Value, group => group.Enable = "F", cancellationToken);
-
-    private async Task<IActionResult> ChangeGroupAsync(
-        int id,
-        Action<TblUserGroup> change,
-        CancellationToken cancellationToken)
-    {
-        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        if (string.IsNullOrEmpty(actingEmployeeId))
-        {
-            return NoEmployee();
-        }
-
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-        await LockGroupsAsync(cancellationToken);
-
-        var group = await _db.TblUserGroups.FirstOrDefaultAsync(g => g.GroupId == id, cancellationToken);
-        if (group is null)
-        {
-            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลกลุ่ม"));
-        }
-
-        var wasEnabled = group.Enable == "T";
-        change(group);
-
-        // Only when it is being disabled: legacy main groups that are already disabled still have enabled
-        // sub-groups, and they must stay editable.
-        if (wasEnabled && group.Enable == "F" && await _db.TblUserGroups.AsNoTracking().AnyAsync(
-                g => g.RefGroupId == id && g.GroupId != id && g.Enable == "T", cancellationToken))
-        {
-            return Conflict(new MessageResponse(
-                StatusCodes.Status409Conflict,
-                "ปิดใช้งานไม่ได้ เพราะยังมีกลุ่มย่อยที่เปิดใช้งานอยู่"));
-        }
-
-        // Deleting a group that is already disabled changes nothing, so it keeps its LastUpdated.
-        if (_db.Entry(group).State == EntityState.Modified)
-        {
-            group.LastUpdated = DateTime.Now;
-            group.LastUpdatedBy = actingEmployeeId;
-            await _db.SaveChangesAsync(cancellationToken);
-        }
-
-        await transaction.CommitAsync(cancellationToken);
-
-        return Ok(ToGroupResponse(group));
-    }
-
-    /// <summary>ให้คำขอที่เขียน <c>TblUserGroup</c> ทำทีละคำขอ จนกว่า transaction จะจบ</summary>
-    private Task LockGroupsAsync(CancellationToken cancellationToken) =>
-        _db.Database.ExecuteSqlRawAsync(
-            "EXEC sp_getapplock @Resource = 'TblUserGroup.GroupId', @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
-            cancellationToken);
-
-    private UnauthorizedObjectResult NoEmployee() => Unauthorized(new MessageResponse(
-        StatusCodes.Status401Unauthorized,
-        "Token has no sub claim; cannot attribute the change."));
-
-    private static GroupResponse ToGroupResponse(TblUserGroup group) => new()
-    {
-        Id = group.GroupId.ToString(CultureInfo.InvariantCulture),
-        RefId = (group.RefGroupId ?? group.GroupId).ToString(CultureInfo.InvariantCulture),
-        Name = group.GroupName ?? string.Empty,
-        IsDefault = group.IsDefault ?? "F",
-        IsEnable = group.Enable ?? "F",
-    };
 
     /// <summary>
     /// คืนประเภทการรับสาย (<c>TblCategory</c> ที่ <c>CategoryType = "CONTACT"</c>) เป็นต้นไม้

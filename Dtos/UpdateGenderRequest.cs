@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace ContactTogetherApi.Dtos;
 
 /// <summary>
-/// Body of <c>PUT /ListOfValues/UpdateGender</c>. Every field is replaced, so all but <see cref="NameEn"/>
+/// Body of <c>PUT /Admin/UpdateGender</c>. Every field is replaced, so all but <see cref="NameEn"/>
 /// are required.
 /// </summary>
 public class UpdateGenderRequest

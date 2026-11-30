@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace ContactTogetherApi.Dtos;
 
 /// <summary>
-/// Body of <c>PUT /ListOfValues/UpdateGroup</c>. Every field is replaced, so all are required. A group
+/// Body of <c>PUT /Admin/UpdateGroup</c>. Every field is replaced, so all are required. A group
 /// cannot be moved to another main group.
 /// </summary>
 public class UpdateGroupRequest

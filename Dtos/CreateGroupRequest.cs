@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ContactTogetherApi.Dtos;
 
-/// <summary>Body of <c>POST /ListOfValues/AddGroup</c>. The new group is enabled.</summary>
+/// <summary>Body of <c>POST /Admin/AddGroup</c>. The new group is enabled.</summary>
 public class CreateGroupRequest
 {
     /// <summary>The main group to add a sub-group to. Null or empty creates a main group.</summary>
