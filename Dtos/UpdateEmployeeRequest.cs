@@ -5,8 +5,9 @@ namespace ContactTogetherApi.Dtos;
 /// <summary>
 /// Payload of <c>PUT /UserManagement/UpdateEmployee</c>. It replaces every editable column of the
 /// employee, so a field left out is stored as null (or its default, for <see cref="DefaultLanguage"/>,
-/// <see cref="DefaultRowPerPage"/> and <see cref="IsEnable"/>). The user name, password, picture and
-/// groups are not edited here. Lengths match the <c>TblEmployee</c> columns.
+/// <see cref="DefaultRowPerPage"/> and <see cref="IsEnable"/>). The exception is
+/// <see cref="GroupIds"/>: left out, the groups are kept. The user name, password and picture are not edited
+/// here. Lengths match the <c>TblEmployee</c> columns.
 /// </summary>
 public class UpdateEmployeeRequest
 {
@@ -69,4 +70,10 @@ public class UpdateEmployeeRequest
     /// <summary><c>T</c> = enabled, <c>F</c> = disabled (cannot log in).</summary>
     [RegularExpression("^[TF]$")]
     public string IsEnable { get; set; } = "T";
+
+    /// <summary>
+    /// The employee's groups after the update, as <c>TblUserGroup.GroupId</c>s. Null keeps the current ones,
+    /// an empty list removes them all.
+    /// </summary>
+    public List<string?>? GroupIds { get; set; }
 }

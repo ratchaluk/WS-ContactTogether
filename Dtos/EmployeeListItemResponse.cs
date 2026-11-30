@@ -25,4 +25,7 @@ public class EmployeeListItemResponse
 
     /// <summary><c>T</c> or <c>F</c>.</summary>
     public string? IsEnable { get; set; }
+
+    /// <summary>The employee's groups by name, empty when there are none.</summary>
+    public IReadOnlyList<EmployeeGroupItemResponse> Groups { get; set; } = [];
 }

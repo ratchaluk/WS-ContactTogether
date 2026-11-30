@@ -26,6 +26,9 @@ public class EmployeeListRequest
     /// <summary><c>T</c> = enabled only, <c>F</c> = disabled only, not sent = both.</summary>
     public string? IsEnable { get; set; }
 
+    /// <summary><c>TblUserGroup.GroupId</c>: direct members of that group only, not of its sub-groups.</summary>
+    public int? GroupId { get; set; }
+
     /// <summary>Page to return, starting at 1.</summary>
     [DefaultValue(1)]
     public int PageNumber { get; set; } = 1;

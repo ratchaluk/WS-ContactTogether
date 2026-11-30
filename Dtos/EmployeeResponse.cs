@@ -55,4 +55,7 @@ public class EmployeeResponse
     public string? Updated { get; set; }
 
     public string? UpdatedBy { get; set; }
+
+    /// <summary>The employee's groups by name, empty when there are none.</summary>
+    public IReadOnlyList<EmployeeGroupItemResponse> Groups { get; set; } = [];
 }

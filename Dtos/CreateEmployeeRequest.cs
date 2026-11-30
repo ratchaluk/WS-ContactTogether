@@ -75,4 +75,10 @@ public class CreateEmployeeRequest
 
     [MaxLength(10)]
     public string IsEnable { get; set; } = "T";
+
+    /// <summary>
+    /// <c>TblUserGroup.GroupId</c>s, as <c>GET /ListOfValues/GetEmployeeGroup</c> returns them. Null or empty
+    /// leaves the employee without a group.
+    /// </summary>
+    public List<string?>? GroupIds { get; set; }
 }

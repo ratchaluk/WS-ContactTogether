@@ -80,6 +80,8 @@ public class UserManagementController : ControllerBase
 
         await ValidateLookupsAsync(
             request.GenderId, request.RoleId, request.OrganizationId, current: null, cancellationToken);
+        var groupIds = ParseGroupIds(request.GroupIds) ?? [];
+        await ValidateAddedGroupsAsync(groupIds, cancellationToken);
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -114,8 +116,11 @@ public class UserManagementController : ControllerBase
             UpdatedBy = actingEmployeeId,
         };
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         _db.TblEmployees.Add(employee);
         await _db.SaveChangesAsync(cancellationToken);
+        await ChangeGroupsAsync(employee.Id!, groupIds, [], actingEmployeeId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         _logger.LogInformation(
             "Employee {EmployeeId} ({UserName}) created by {ActingEmployeeId}.",
@@ -123,7 +128,9 @@ public class UserManagementController : ControllerBase
             employee.UserName,
             actingEmployeeId);
 
-        return StatusCode(StatusCodes.Status201Created, ToResponse(employee, StatusCodes.Status201Created));
+        return StatusCode(
+            StatusCodes.Status201Created,
+            await ToResponseAsync(employee, StatusCodes.Status201Created, cancellationToken));
     }
 
     /// <summary>
@@ -155,7 +162,7 @@ public class UserManagementController : ControllerBase
                 $"No employee with Id '{id}'."));
         }
 
-        return Ok(ToResponse(employee, StatusCodes.Status200OK));
+        return Ok(await ToResponseAsync(employee, StatusCodes.Status200OK, cancellationToken));
     }
 
     /// <summary>
@@ -223,6 +230,13 @@ public class UserManagementController : ControllerBase
                 || EF.Functions.Collate(e.LastnameEn!.ToLower(), BinaryCollation).Contains(lastname));
         }
 
+        if (request.GroupId is { } filterGroupId)
+        {
+            var groupKey = filterGroupId.ToString(CultureInfo.InvariantCulture);
+            employees = employees.Where(e =>
+                _db.TblEmployeeGroups.Any(eg => eg.EmployeeId == e.Id && eg.GroupId == groupKey));
+        }
+
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             // The screen joins the salutation to the first name ("นายสมชาย ใจดี"), so names are compared
@@ -271,6 +285,13 @@ public class UserManagementController : ControllerBase
                 .Skip((int)skip)
                 .Take(request.PageSize)
                 .ToListAsync(cancellationToken);
+
+            // One query for the whole page.
+            var groups = await LoadGroupsAsync(data.Select(e => e.Id!).ToList(), cancellationToken);
+            foreach (var row in data)
+            {
+                row.Groups = groups[row.Id!].ToList();
+            }
         }
 
         return Ok(new PagedEnvelope<EmployeeListItemResponse>
@@ -319,13 +340,13 @@ public class UserManagementController : ControllerBase
             return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลพนักงาน"));
         }
 
-        return Ok(ToResponse(employee, StatusCodes.Status200OK));
+        return Ok(await ToResponseAsync(employee, StatusCodes.Status200OK, cancellationToken));
     }
 
     /// <summary>
     /// Replaces the editable columns of one employee and returns the row without the password. The user
-    /// name, password, picture, groups and <c>Created</c>/<c>CreatedBy</c> are kept; <c>Updated</c>/
-    /// <c>UpdatedBy</c> come from the clock and the token.
+    /// name, password, picture and <c>Created</c>/<c>CreatedBy</c> are kept, and so are the groups unless
+    /// <c>groupIds</c> is sent; <c>Updated</c>/<c>UpdatedBy</c> come from the clock and the token.
     /// </summary>
     [HttpPut("UpdateEmployee")]
     [ProducesResponseType(typeof(EmployeeResponse), StatusCodes.Status200OK)]
@@ -371,6 +392,36 @@ public class UserManagementController : ControllerBase
         // unchanged form from saving.
         await ValidateLookupsAsync(
             request.GenderId, request.RoleId, request.OrganizationId, employee, cancellationToken);
+
+        // Null means the groups are not edited, so nothing below touches them. The lock makes concurrent
+        // edits of one employee's groups take turns: TblEmployeeGroup has no unique key to stop a pair from
+        // being inserted twice.
+        var groupIds = ParseGroupIds(request.GroupIds);
+        await using var transaction = groupIds is null
+            ? null
+            : await _db.Database.BeginTransactionAsync(cancellationToken);
+        List<string> addedGroupIds = [];
+        List<string> removedGroupIds = [];
+        if (groupIds is not null)
+        {
+            var lockName = $"TblEmployeeGroup:{employee.Id}";
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC sp_getapplock @Resource = {lockName}, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+                cancellationToken);
+
+            var currentGroupIds = await _db.TblEmployeeGroups.AsNoTracking()
+                .Where(eg => eg.EmployeeId == employee.Id)
+                .Select(eg => eg.GroupId!)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            addedGroupIds = groupIds.Except(currentGroupIds).ToList();
+            removedGroupIds = currentGroupIds.Except(groupIds).ToList();
+
+            // Only the added ones are checked: a group the employee is already in may have been disabled
+            // since, and an unchanged form must still save.
+            await ValidateAddedGroupsAsync(addedGroupIds, cancellationToken);
+        }
+
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -397,13 +448,138 @@ public class UserManagementController : ControllerBase
         employee.UpdatedBy = actingEmployeeId;
 
         await _db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await ChangeGroupsAsync(
+                employee.Id!, addedGroupIds, removedGroupIds, actingEmployeeId, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         _logger.LogInformation(
             "Employee {EmployeeId} updated by {ActingEmployeeId}.",
             employee.Id,
             actingEmployeeId);
 
-        return Ok(ToResponse(employee, StatusCodes.Status200OK));
+        return Ok(await ToResponseAsync(employee, StatusCodes.Status200OK, cancellationToken));
+    }
+
+    /// <summary>
+    /// The distinct group ids in the form they are stored in (<c>" 05 "</c> becomes <c>"5"</c>), or null when
+    /// the caller sent no list. An id that is not a number is reported in <see cref="ControllerBase.ModelState"/>.
+    /// </summary>
+    private List<string>? ParseGroupIds(List<string?>? groupIds)
+    {
+        if (groupIds is null)
+        {
+            return null;
+        }
+
+        var result = new List<string>();
+        foreach (var groupId in groupIds)
+        {
+            if (int.TryParse(groupId?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                result.Add(id.ToString(CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                ModelState.AddModelError(nameof(CreateEmployeeRequest.GroupIds), $"'{groupId}' is not a group id.");
+            }
+        }
+
+        return result.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// A group can be given to an employee when it is one <c>GET /ListOfValues/GetEmployeeGroup</c> lists:
+    /// enabled, under an enabled main group.
+    /// </summary>
+    private async Task ValidateAddedGroupsAsync(List<string> groupIds, CancellationToken cancellationToken)
+    {
+        if (groupIds.Count == 0)
+        {
+            return;
+        }
+
+        var ids = groupIds.Select(id => int.Parse(id, CultureInfo.InvariantCulture)).ToList();
+        var selectable = await (
+            from g in _db.TblUserGroups.AsNoTracking()
+            join parent in _db.TblUserGroups.AsNoTracking() on g.RefGroupId equals parent.GroupId
+            where ids.Contains(g.GroupId)
+                && g.Enable == "T" && parent.Enable == "T" && parent.RefGroupId == parent.GroupId
+            select g.GroupId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in ids.Except(selectable))
+        {
+            ModelState.AddModelError(nameof(CreateEmployeeRequest.GroupIds), $"No enabled group with id '{id}'.");
+        }
+    }
+
+    /// <summary>
+    /// Writes the changed <c>TblEmployeeGroup</c> rows. SQL, because the table has no key and EF cannot track
+    /// it. The table has no audit columns either, so the log is the only record of the change.
+    /// </summary>
+    private async Task ChangeGroupsAsync(
+        string employeeId,
+        List<string> added,
+        List<string> removed,
+        string actingEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        foreach (var groupId in removed)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM TblEmployeeGroup WHERE EmployeeId = {employeeId} AND GroupId = {groupId}",
+                cancellationToken);
+        }
+
+        foreach (var groupId in added)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO TblEmployeeGroup (EmployeeId, GroupId)
+                SELECT {employeeId}, {groupId}
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM TblEmployeeGroup WHERE EmployeeId = {employeeId} AND GroupId = {groupId})
+                """, cancellationToken);
+        }
+
+        if (added.Count > 0 || removed.Count > 0)
+        {
+            _logger.LogInformation(
+                "Groups of employee {EmployeeId} changed by {ActingEmployeeId}: added [{Added}], removed [{Removed}].",
+                employeeId,
+                actingEmployeeId,
+                string.Join(", ", added),
+                string.Join(", ", removed));
+        }
+    }
+
+    /// <summary>The groups of each of the given employees, by name.</summary>
+    private async Task<ILookup<string, EmployeeGroupItemResponse>> LoadGroupsAsync(
+        List<string> employeeIds,
+        CancellationToken cancellationToken)
+    {
+        // TblEmployeeGroup.GroupId is text and has no key, so a pair could appear twice; Distinct drops repeats.
+        var rows = await (
+            from eg in _db.TblEmployeeGroups.AsNoTracking()
+            join g in _db.TblUserGroups.AsNoTracking() on eg.GroupId equals g.GroupId.ToString()
+            where employeeIds.Contains(eg.EmployeeId!)
+            select new { eg.EmployeeId, g.GroupId, g.RefGroupId, g.GroupName, g.Enable })
+            .Distinct()
+            .OrderBy(r => r.GroupName)
+            .ThenBy(r => r.GroupId)
+            .ToListAsync(cancellationToken);
+
+        return rows.ToLookup(
+            r => r.EmployeeId!,
+            r => new EmployeeGroupItemResponse
+            {
+                Id = r.GroupId.ToString(CultureInfo.InvariantCulture),
+                RefId = (r.RefGroupId ?? r.GroupId).ToString(CultureInfo.InvariantCulture),
+                Name = r.GroupName ?? string.Empty,
+                IsEnable = r.Enable ?? "F",
+            });
     }
 
     /// <summary>
@@ -451,6 +627,17 @@ public class UserManagementController : ControllerBase
     [return: NotNullIfNotNull(nameof(value))]
     private static string? FormatDate(DateTime? value) =>
         value?.ToString(LegacyDateFormat, CultureInfo.InvariantCulture);
+
+    private async Task<EmployeeResponse> ToResponseAsync(
+        TblEmployee employee,
+        int statusCode,
+        CancellationToken cancellationToken)
+    {
+        var groups = await LoadGroupsAsync([employee.Id!], cancellationToken);
+        var response = ToResponse(employee, statusCode);
+        response.Groups = groups[employee.Id!].ToList();
+        return response;
+    }
 
     private static EmployeeResponse ToResponse(TblEmployee employee, int statusCode) => new()
     {
