@@ -18,6 +18,11 @@ public class ContactResponse
 
     public string? CategoryNameTh { get; set; }
 
+    /// <summary><c>TblRegion.Id</c>; <c>null</c> when no region matches the number.</summary>
+    public Guid? RegionId { get; set; }
+
+    public string? RegionName { get; set; }
+
     /// <summary>Thai local time: when the call started. Reports 05/06 count calls by its date.</summary>
     public DateTime? ContactStart { get; set; }
 

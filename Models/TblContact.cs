@@ -20,4 +20,6 @@ public partial class TblContact
     public DateTime? ContactStart { get; set; }
 
     public DateTime? ContactEnd { get; set; }
+
+    public Guid? RegionId { get; set; }
 }

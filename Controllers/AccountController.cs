@@ -62,7 +62,8 @@ public class AccountController : ControllerBase
         }
 
         await ValidateLookupsAsync(request, cancellationToken);
-        var contacts = ValidateContacts(request);
+        var regions = await RegionLookup.LoadAsync(_db, cancellationToken);
+        var contacts = ValidateContacts(request, regions);
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -104,6 +105,7 @@ public class AccountController : ControllerBase
             AccountId = account.Id,
             Detail = c.Detail,
             DetailType = c.DetailType,
+            RegionId = c.Region?.Id,
             IsEnable = "T",
             Created = detailNow,
             CreatedBy = actingEmployeeId,
@@ -121,11 +123,13 @@ public class AccountController : ControllerBase
             actingEmployeeId);
 
         var response = ToResponse(account);
-        response.Contacts.AddRange(details.Select(d => new AccountContactResponse
+        response.Contacts.AddRange(details.Zip(contacts, (d, c) => new CreatedAccountContactResponse
         {
             Id = d.Id,
             DetailType = d.DetailType,
             Detail = d.Detail,
+            RegionId = c.Region?.Id,
+            RegionName = c.Region?.Name,
         }));
 
         return StatusCode(StatusCodes.Status201Created, response);
@@ -520,7 +524,8 @@ public class AccountController : ControllerBase
 
     /// <summary>
     /// Changes the type and value of one enabled <c>TblAccountDetail</c> row and returns its account with
-    /// all enabled contacts. <c>id</c> is <c>contacts[].id</c> from <c>GetAccountById</c>.
+    /// all enabled contacts. <c>id</c> is <c>contacts[].id</c> from <c>GetAccountById</c>. A changed number
+    /// also gets its own <c>RegionId</c> (see <see cref="RegionLookup"/>).
     /// </summary>
     [HttpPut("UpdateAccountDetail")]
     [ProducesResponseType(typeof(AccountSearchResponse), StatusCodes.Status200OK)]
@@ -566,6 +571,14 @@ public class AccountController : ControllerBase
                 cancellationToken))
         {
             return Conflict(new MessageResponse(StatusCodes.Status409Conflict, "มีรายการติดต่อนี้อยู่แล้ว"));
+        }
+
+        // The region belongs to the number, so a new number gets its own (or NULL when none matches). An
+        // unchanged number keeps its region, which may have been chosen by hand, unless it has none yet.
+        if (row.Detail != detail || row.RegionId is null)
+        {
+            var regions = await RegionLookup.LoadAsync(_db, cancellationToken);
+            row.RegionId = regions.FindByPhoneNo(detail)?.Id;
         }
 
         row.DetailType = detailType;
@@ -654,16 +667,19 @@ public class AccountController : ControllerBase
 
     /// <summary>
     /// Trims, upper-cases the type and drops repeats of the same type and number. Errors are keyed
-    /// <c>Contacts[i].DetailType</c> by the position the caller sent.
+    /// <c>Contacts[i].DetailType</c> by the position the caller sent. Each contact also gets its region:
+    /// the <c>RegionId</c> sent, or else the one its number belongs to.
     /// </summary>
-    private List<(string DetailType, string Detail)> ValidateContacts(CreateAccountRequest request)
+    private List<(string DetailType, string Detail, RegionLookup.Region? Region)> ValidateContacts(
+        CreateAccountRequest request,
+        RegionLookup regions)
     {
         if (request.Contacts.Count > MaxContactsPerAccount)
         {
             ModelState.AddModelError(nameof(request.Contacts), $"At most {MaxContactsPerAccount} contacts are allowed.");
         }
 
-        var result = new List<(string DetailType, string Detail)>();
+        var result = new List<(string DetailType, string Detail, RegionLookup.Region? Region)>();
         for (var i = 0; i < request.Contacts.Count; i++)
         {
             var type = NormalizeDetailType(request.Contacts[i].DetailType);
@@ -676,9 +692,17 @@ public class AccountController : ControllerBase
             }
 
             var detail = request.Contacts[i].Detail.Trim();
+            if (!regions.TryResolve(request.Contacts[i].RegionId, detail, out var region))
+            {
+                ModelState.AddModelError(
+                    $"{nameof(request.Contacts)}[{i}].{nameof(CreateAccountContactRequest.RegionId)}",
+                    $"No enabled TblRegion row with Id '{request.Contacts[i].RegionId}'.");
+                continue;
+            }
+
             if (detail.Length > 0 && !result.Any(c => c.DetailType == type && c.Detail == detail))
             {
-                result.Add((type, detail));
+                result.Add((type, detail, region));
             }
         }
 

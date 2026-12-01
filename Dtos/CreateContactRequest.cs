@@ -37,4 +37,11 @@ public class CreateContactRequest
     /// its date, so start it again for every call.
     /// </summary>
     public DateTime? ContactStart { get; set; }
+
+    /// <summary>
+    /// An enabled <c>TblRegion.Id</c>. Left out or blank, it is looked up from <see cref="ContactDetail"/>
+    /// in <c>TblPhoneRegion</c> (stored as NULL when nothing matches, e.g. an e-mail address).
+    /// </summary>
+    [MaxLength(50)]
+    public string? RegionId { get; set; }
 }

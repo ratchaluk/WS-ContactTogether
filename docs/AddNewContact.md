@@ -13,6 +13,8 @@
 >
 > **ปรับ 27 พ.ย. 2569:** `contactEnd` ถูกเลื่อนเป็นเวลาบันทึกเรื่องเมื่อเปิดเรื่องใหม่จากสายนี้ (เหมือนระบบเดิม) และต้องเริ่มนับ
 > `contactStart` ใหม่ทุกสาย (ข้อ 5.1)
+>
+> **ปรับ 1 ธ.ค. 2569:** เพิ่ม `regionId` (ไม่บังคับ) และ response มี `regionId` / `regionName` ([GetRegionByPhoneNo.md](GetRegionByPhoneNo.md))
 
 ---
 
@@ -82,6 +84,7 @@
 | `channelId` | string | ✅ | ช่องทางติดต่อ | `id` จาก `GetChannel` |
 | `categoryId` | string | ✅ | ประเภทการรับสาย | `id` ของ **leaf** จาก `GetContactType` (ดู 2.2) |
 | `contactStart` | string | – | (ไม่มีในฟอร์ม) | เวลาเริ่มรับสาย `yyyy-MM-ddTHH:mm:ss` เป็น **เวลาไทย ไม่มี timezone** (ดู 2.3) ถ้าไม่ส่งจะใช้เวลาตอนบันทึก |
+| `regionId` | string | – | (ไม่มีในฟอร์ม) | id ของภูมิภาค (`TblRegion`) ที่เปิดใช้งาน **ปกติไม่ต้องส่ง** ไม่ส่ง / `null` / `""` = backend หาจาก `contactDetail` ให้ (หาไม่พบ = `null`) ส่ง id ที่ไม่มี = 400 `errors.RegionId` |
 
 ชื่อ field ไม่สนตัวพิมพ์เล็ก/ใหญ่ ส่วนค่าอื่น server ใส่ให้เอง: `id` (UUID), `createdBy`
 (พนักงานจาก token) และ `contactEnd` (เวลาที่บันทึก ถ้าเปิดเรื่องใหม่จากสายนี้จะถูกเลื่อนเป็นเวลาบันทึกเรื่อง ดูข้อ 5.1)
@@ -160,6 +163,8 @@ export function toThaiLocalIso(date: Date): string {
 | `channelNameTh` | string \| null | เช่น `"Phone"` |
 | `categoryId` | string | |
 | `categoryNameTh` | string \| null | ชื่อของ leaf ที่เลือก เช่น `"เด็กโทรเล่น"` |
+| `regionId` | string \| null | id ของภูมิภาค (GUID ตัวพิมพ์เล็ก) `null` = หาไม่พบ |
+| `regionName` | string \| null | เช่น `"มือถือ"`, `"กลาง"` |
 | `contactStart` | string | เวลาเริ่ม (เวลาไทย ไม่มี timezone) |
 | `contactEnd` | string | เวลาที่บันทึก (เวลาไทย ไม่มี timezone) ถ้าเปิดเรื่องใหม่จากสายนี้ภายหลัง ค่าใน DB จะถูกเลื่อนเป็นเวลาบันทึกเรื่อง (ข้อ 5.1) |
 | `createdBy` | string | id ของพนักงานที่รับสาย |
@@ -172,6 +177,8 @@ export function toThaiLocalIso(date: Date): string {
   "channelNameTh": "Phone",
   "categoryId": "0168B738100C4CBAB9AA45906A200013",
   "categoryNameTh": "เด็กโทรเล่น",
+  "regionId": "c47325a3-3aed-f111-8e93-96f1f7a12f5e",
+  "regionName": "มือถือ",
   "contactStart": "2026-11-12T10:15:00",
   "contactEnd": "2026-11-12T10:16:42",
   "createdBy": "5002EEF582684F6C9DEC3A3D06D21422"
@@ -203,6 +210,7 @@ body เป็น ProblemDetails มาตรฐานของ ASP.NET Core ข
 | `ContactDetail` | ไม่ได้กรอก / ช่องว่างล้วน / ยาวเกิน 50 | กรุณากรอกเบอร์โทรเข้า |
 | `ChannelId` | ไม่ได้เลือก / ช่องทางไม่มีหรือถูกปิดใช้งาน | กรุณาเลือกช่องทางติดต่อ |
 | `CategoryId` | ไม่ได้เลือก / ไม่ใช่ leaf / ไม่ใช่ประเภทการรับสาย | กรุณาเลือกประเภทการรับสายให้ครบ |
+| `RegionId` | ส่ง id ภูมิภาคที่ไม่มีหรือปิดใช้งาน | (บั๊กฝั่ง frontend) |
 | `ContactStart` | มี `Z` หรือ offset / เป็นเวลาในอนาคต | (บั๊กฝั่ง frontend: ตรวจ `toThaiLocalIso`) |
 | `$.contactStart`, `request` | JSON อ่านค่าไม่ได้ เช่น วันที่ผิดรูปแบบ | (บั๊กฝั่ง frontend) |
 
@@ -229,6 +237,7 @@ export interface AddNewContactRequest {
   channelId: string;
   categoryId: string;
   contactStart?: string; // "yyyy-MM-ddTHH:mm:ss" เวลาไทย
+  regionId?: string | null; // ไม่ส่ง = backend หาจากเบอร์
 }
 
 export interface ContactResponse {
@@ -238,6 +247,8 @@ export interface ContactResponse {
   channelNameTh: string | null;
   categoryId: string;
   categoryNameTh: string | null;
+  regionId: string | null;
+  regionName: string | null;
   contactStart: string;
   contactEnd: string;
   createdBy: string;
