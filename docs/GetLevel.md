@@ -13,6 +13,8 @@
 ([SearchService.md](SearchService.md))
 
 > อ้างอิงโค้ด: `Controllers/ListOfValuesController.cs` (`GetLevel`), `Dtos/LevelResponse.cs`, `Helper/LevelTypes.cs`
+>
+> เพิ่ม/แก้ไข/ลบระดับ และดูแถวที่ปิดแล้ว ใช้ [Level.md](Level.md)
 
 ---
 

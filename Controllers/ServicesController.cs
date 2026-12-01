@@ -1454,7 +1454,7 @@ public class ServicesController : ControllerBase
     }
 
     /// <summary><c>TblCategory.Id</c> ของประเภทการดำเนินการ "Call - Inbound" ใช้กับงานแรกที่สร้างพร้อมเรื่อง</summary>
-    private const string InitialOperationCategoryId = "1987E8FF8070CEFA483F881ED0CD2171";
+    internal const string InitialOperationCategoryId = "1987E8FF8070CEFA483F881ED0CD2171";
 
     /// <summary>หัวข้อและรายละเอียดของงานแรกที่สร้างพร้อมเรื่อง ตามระบบเดิม</summary>
     private const string InitialOperationSummary = "Call Inbound";

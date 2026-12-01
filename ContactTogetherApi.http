@@ -20,9 +20,9 @@ Content-Type: application/json
 @token = {{login.response.body.token}}
 
 # Add an employee - GenderId / RoleId / OrganizationId are ids from TblGender / TblRole /
-# TblOrganization; the password is hashed (PBKDF2) before it is stored, and CreatedBy/UpdatedBy
-# come from the token's sub claim.
-POST {{ContactTogetherApi_HostAddress}}/UserManagement/employees
+# TblOrganization; the password is hashed (legacy GCC format) before it is stored, and
+# CreatedBy/UpdatedBy come from the token's sub claim. Optional groupIds, e.g. ["5"]; left out = no group.
+POST {{ContactTogetherApi_HostAddress}}/UserManagement/AddEmployee
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
@@ -41,6 +41,60 @@ Content-Type: application/json
   "organizationId": "00E071487E1343B987C548DEDAE71387",
   "defaultLanguage": "T",
   "defaultRowPerPage": 100,
+  "isEnable": "T"
+}
+
+###
+
+# My profile - the logged-in employee's TblEmployee row (from the token's sub claim), no password.
+# Dates are month-first legacy text ("MM/dd/yyyy HH:mm"). See docs/GetEmployeeProfile.md.
+GET {{ContactTogetherApi_HostAddress}}/UserManagement/GetEmployeeProfile
+Authorization: Bearer {{token}}
+
+###
+
+# Employees of the admin table, newest first, as a PagedEnvelope of { id, userName, names, position, roleId,
+# roleNameTh, isEnable }. All optional, and all must match: UserName, Firstname, Lastname (part of the value,
+# Thai or English name), IsEnable (T/F, not sent = both), Search (user name or Thai full name in one box),
+# GroupId (direct members), PageNumber (1), PageSize (20, max 100). Each row has the employee's groups.
+# See docs/GetAllEmployee.md.
+GET {{ContactTogetherApi_HostAddress}}/UserManagement/GetAllEmployee?UserName=nttest&Firstname=&Lastname=&IsEnable=T&PageNumber=1&PageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+# One employee by id (disabled ones included), same shape as GetEmployeeProfile. See docs/GetEmployeeById.md.
+GET {{ContactTogetherApi_HostAddress}}/UserManagement/GetEmployeeById?id={{login.response.body.employeeId}}
+Authorization: Bearer {{token}}
+
+###
+
+# Update an employee - replaces every editable field (send them all). Dates are ISO here even though
+# the GETs return month-first text. dateHire null = keep, dateExpire null = never expires. The user
+# name, password and picture are not changed. groupIds: left out or null keeps the groups, [] removes them
+# all, a list replaces them. Disabling your own account answers 400.
+# See docs/UpdateEmployee.md.
+PUT {{ContactTogetherApi_HostAddress}}/UserManagement/UpdateEmployee?id={{login.response.body.employeeId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "genderId": "C833A9E6D354B2AC350A50CFB41852A8",
+  "salutationTh": "นาย",
+  "firstnameTh": "ราชลักษณ์",
+  "lastnameTh": "จันทร์อุทัย",
+  "salutationEn": "Mr.",
+  "firstnameEn": "Ratchaluk",
+  "lastnameEn": "Chanuthai",
+  "birthdate": "2026-05-26T10:28:00",
+  "contactDetail": "919195659",
+  "position": "",
+  "dateHire": null,
+  "dateExpire": "2036-05-25T00:00:00",
+  "roleId": "1CE9D7882842E515C9292D42A3CC8E2F",
+  "organizationId": "",
+  "defaultLanguage": "T",
+  "defaultRowPerPage": 20,
   "isEnable": "T"
 }
 
@@ -116,6 +170,218 @@ Authorization: Bearer {{token}}
 # Genders - enabled TblGender rows as [{ id, nameTh, nameEn, isDefault }]. isDefault is "T"/"F";
 # send id back as genderId when adding an account or an employee.
 GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetGender
+Authorization: Bearer {{token}}
+
+###
+
+# Gender management for the admin page, see docs/Gender.md. Lists disabled rows too; isEnable=T/F filters.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetGender
+Authorization: Bearer {{token}}
+
+###
+
+# Add a gender - nameEn left out = nameTh. isDefault T takes the default away from the other rows.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddGender
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isDefault": "F"
+}
+
+###
+
+# Update a gender - nameTh, isDefault and isEnable are required. isEnable T restores a deleted gender.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateGender?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isDefault": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete a gender - disables it, the row is kept, even when employees or accounts use it.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteGender?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# Channel management for the admin page, see docs/Channel.md. Lists disabled rows too; isEnable=T/F filters.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetChannel
+Authorization: Bearer {{token}}
+
+###
+
+# Add a channel - nameEn left out = nameTh. remark is the regular expression of the call page, optional.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddChannel
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isDefault": "F",
+  "remark": ""
+}
+
+###
+
+# Update a channel - nameTh, isDefault and isEnable are required; remark left out or null is kept, "" clears it.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateChannel?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isDefault": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete a channel - disables it, the row is kept, even when services use it.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteChannel?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# Status management for the admin page, see docs/Status.md. Both types and disabled rows; statusType=SERVICE/ACTIVITY
+# and isEnable=T/F filter.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetStatus
+Authorization: Bearer {{token}}
+
+###
+
+# Add a status - without refId it is a main status; with the id of an enabled main status of the same type, a
+# sub-status. isType cannot be changed later. The refId below is ปิดเรื่อง.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddStatus
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "refId": "67F7D634C1D74FDE512C164D6A2A1EF9",
+  "statusType": "SERVICE",
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isType": "CLOSE",
+  "isDefault": "F"
+}
+
+###
+
+# Update a status - nameTh, isDefault and isEnable are required. 409 for a sub-status of a disabled main status.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateStatus?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isDefault": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete a status - disables it, the row is kept. 409 for a main status with enabled sub-statuses and for the
+# last enabled ACTIVITY status of type CLOSE.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteStatus?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# Level management for the admin page, see docs/Level.md. All types and disabled rows; levelType=SEVERITY/PRIORITY/SECRET
+# and isEnable=T/F filter.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetLevel
+Authorization: Bearer {{token}}
+
+###
+
+# Add a level - levelType cannot be changed later; multiplier (0-999) is the rank within the type.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddLevel
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "levelType": "SEVERITY",
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "multiplier": 5,
+  "isDefault": "F"
+}
+
+###
+
+# Update a level - nameTh, multiplier, isDefault and isEnable are required. isEnable T restores a deleted level.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateLevel?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "multiplier": 5,
+  "isDefault": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete a level - disables it, the row is kept, even when services or roles use it.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteLevel?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# Category management for the admin page, see docs/ServiceType.md. All types and disabled rows;
+# categoryType=SERVICE/CONTACT/ACTIVITY and isEnable=T/F filter.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetServiceType?categoryType=SERVICE
+Authorization: Bearer {{token}}
+
+###
+
+# Add a category - without refId it is a main category; otherwise it goes under an enabled one of the same type
+# (CONTACT up to 3 levels, ACTIVITY 1). The refId below is Digital Wallet.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddServiceType
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "refId": "BFAED56ADC044D11A166A7B41F920519",
+  "categoryType": "SERVICE",
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "remark": null,
+  "isDefault": "F"
+}
+
+###
+
+# Update a category - nameTh, isDefault and isEnable are required; remark left out or null is kept, "" clears it.
+# 409 when enabling one whose parent is disabled.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateServiceType?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "isDefault": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete a category - disables it, the row is kept. 409 with enabled sub-categories, and for Call - Inbound.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteServiceType?id=00000000000000000000000000000000
 Authorization: Bearer {{token}}
 
 ###
@@ -230,6 +496,45 @@ Authorization: Bearer {{token}}
 # (12 rows), a sub-group has refId = its main group. Sub-groups under a disabled main group are left out.
 # Send id as groupId when adding an operation, and to GetEmployeeByGroup below.
 GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetEmployeeGroup
+Authorization: Bearer {{token}}
+
+###
+
+# Group management (TblUserGroup rows only, not their members), see docs/Group.md. GetGroup lists disabled
+# groups too; isEnable=T/F filters.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetGroup
+Authorization: Bearer {{token}}
+
+###
+
+# Add a group - without refId it is a main group; with the id of an enabled main group, a sub-group.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddGroup
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "refId": null,
+  "name": "ทดสอบ API",
+  "isDefault": "F"
+}
+
+###
+
+# Update a group - all three fields are required. isEnable T restores a deleted group. 96 is a test row.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateGroup?id=96
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "ทดสอบ API หลัก",
+  "isDefault": "F",
+  "isEnable": "F"
+}
+
+###
+
+# Delete a group - disables it, the row is kept. 409 for a main group that still has enabled sub-groups.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteGroup?id=96
 Authorization: Bearer {{token}}
 
 ###

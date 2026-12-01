@@ -22,6 +22,16 @@ public class UserManagementController : ControllerBase
     /// </summary>
     internal const string LegacyDateFormat = "MM/dd/yyyy HH:mm";
 
+    /// <summary>Largest <see cref="EmployeeListRequest.PageSize"/>.</summary>
+    private const int MaxPageSize = 100;
+
+    /// <summary>
+    /// Compares character by character. The columns' own <c>Thai_100_CS_AI</c> treats a Thai consonant and some
+    /// of the marks around it as one unit, so <c>LIKE '%เ%'</c> does not match เจษฎา and a search box filtering
+    /// as the user types would miss names.
+    /// </summary>
+    private const string BinaryCollation = "Thai_100_BIN2";
+
     private readonly ApplicationDbContext _db;
     private readonly IPasswordVerifier _passwordVerifier;
     private readonly ILogger<UserManagementController> _logger;
@@ -68,7 +78,10 @@ public class UserManagementController : ControllerBase
                 $"User name '{request.UserName}' is already in use."));
         }
 
-        await ValidateLookupsAsync(request, cancellationToken);
+        await ValidateLookupsAsync(
+            request.GenderId, request.RoleId, request.OrganizationId, current: null, cancellationToken);
+        var groupIds = ParseGroupIds(request.GroupIds) ?? [];
+        await ValidateAddedGroupsAsync(groupIds, cancellationToken);
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -103,8 +116,11 @@ public class UserManagementController : ControllerBase
             UpdatedBy = actingEmployeeId,
         };
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         _db.TblEmployees.Add(employee);
         await _db.SaveChangesAsync(cancellationToken);
+        await ChangeGroupsAsync(employee.Id!, groupIds, [], actingEmployeeId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         _logger.LogInformation(
             "Employee {EmployeeId} ({UserName}) created by {ActingEmployeeId}.",
@@ -112,7 +128,9 @@ public class UserManagementController : ControllerBase
             employee.UserName,
             actingEmployeeId);
 
-        return StatusCode(StatusCodes.Status201Created, ToResponse(employee, StatusCodes.Status201Created));
+        return StatusCode(
+            StatusCodes.Status201Created,
+            await ToResponseAsync(employee, StatusCodes.Status201Created, cancellationToken));
     }
 
     /// <summary>
@@ -144,38 +162,482 @@ public class UserManagementController : ControllerBase
                 $"No employee with Id '{id}'."));
         }
 
-        return Ok(ToResponse(employee, StatusCodes.Status200OK));
+        return Ok(await ToResponseAsync(employee, StatusCodes.Status200OK, cancellationToken));
+    }
+
+    /// <summary>
+    /// Lists employees for the admin table, newest first, one page at a time. Both enabled and disabled
+    /// employees unless <c>IsEnable</c> says otherwise. See <see cref="EmployeeListRequest"/> for the filters.
+    /// </summary>
+    [HttpGet("GetAllEmployee")]
+    [ProducesResponseType(typeof(PagedEnvelope<EmployeeListItemResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetAllEmployee(
+        [FromQuery] EmployeeListRequest request,
+        CancellationToken cancellationToken)
+    {
+        // Accept any case: the DB compares case-sensitively and stores T/F in upper case.
+        var isEnable = string.IsNullOrWhiteSpace(request.IsEnable) ? null : request.IsEnable.Trim().ToUpperInvariant();
+        if (isEnable is not (null or "T" or "F"))
+        {
+            ModelState.AddModelError(nameof(request.IsEnable), "IsEnable must be 'T' or 'F'.");
+        }
+
+        if (request.PageNumber < 1)
+        {
+            ModelState.AddModelError(nameof(request.PageNumber), "PageNumber must be 1 or greater.");
+        }
+
+        if (request.PageSize is < 1 or > MaxPageSize)
+        {
+            ModelState.AddModelError(nameof(request.PageSize), $"PageSize must be between 1 and {MaxPageSize}.");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var employees = _db.TblEmployees.AsNoTracking();
+
+        if (isEnable is not null)
+        {
+            employees = employees.Where(e => e.IsEnable == isEnable);
+        }
+
+        // Lower-cased on both sides, because BinaryCollation is case-sensitive.
+        if (!string.IsNullOrWhiteSpace(request.UserName))
+        {
+            var userName = request.UserName.Trim().ToLowerInvariant();
+            employees = employees.Where(e =>
+                EF.Functions.Collate(e.UserName!.ToLower(), BinaryCollation).Contains(userName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Firstname))
+        {
+            var firstname = request.Firstname.Trim().ToLowerInvariant();
+            employees = employees.Where(e =>
+                EF.Functions.Collate(e.FirstnameTh!.ToLower(), BinaryCollation).Contains(firstname)
+                || EF.Functions.Collate(e.FirstnameEn!.ToLower(), BinaryCollation).Contains(firstname));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Lastname))
+        {
+            var lastname = request.Lastname.Trim().ToLowerInvariant();
+            employees = employees.Where(e =>
+                EF.Functions.Collate(e.LastnameTh!.ToLower(), BinaryCollation).Contains(lastname)
+                || EF.Functions.Collate(e.LastnameEn!.ToLower(), BinaryCollation).Contains(lastname));
+        }
+
+        if (request.GroupId is { } filterGroupId)
+        {
+            var groupKey = filterGroupId.ToString(CultureInfo.InvariantCulture);
+            employees = employees.Where(e =>
+                _db.TblEmployeeGroups.Any(eg => eg.EmployeeId == e.Id && eg.GroupId == groupKey));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            // The screen joins the salutation to the first name ("นายสมชาย ใจดี"), so names are compared
+            // without spaces.
+            var search = request.Search.Trim().ToLowerInvariant();
+            var name = string.Concat(search.Where(c => !char.IsWhiteSpace(c)));
+
+            employees = employees.Where(e =>
+                EF.Functions.Collate(e.UserName!.ToLower(), BinaryCollation).Contains(search)
+                || EF.Functions.Collate(
+                        (e.SalutationTh + e.FirstnameTh + e.LastnameTh).Replace(" ", "").ToLower(),
+                        BinaryCollation)
+                    .Contains(name));
+        }
+
+        // Counted before the role join, which adds at most one row per employee (TblRole.Id is the key).
+        var total = await employees.CountAsync(cancellationToken);
+
+        // long, because a huge PageNumber would overflow int into a negative OFFSET (a SQL error).
+        var skip = (long)(request.PageNumber - 1) * request.PageSize;
+        List<EmployeeListItemResponse> data = [];
+        if (skip < total)
+        {
+            data = await (
+                from employee in employees
+                join role in _db.TblRoles.AsNoTracking() on employee.RoleId equals role.Id into roles
+                from role in roles.DefaultIfEmpty()
+                // Created is legacy text; a row without one sorts last (NULL in a descending order). Many
+                // rows share a Created, so Id makes the order total and a row cannot move between pages.
+                orderby ApplicationDbContext.ParseLegacyDate(employee.Created) descending,
+                    employee.FirstnameTh,
+                    employee.LastnameTh,
+                    employee.Id
+                select new EmployeeListItemResponse
+                {
+                    Id = employee.Id,
+                    UserName = employee.UserName,
+                    SalutationTh = employee.SalutationTh,
+                    FirstnameTh = employee.FirstnameTh,
+                    LastnameTh = employee.LastnameTh,
+                    Position = employee.Position,
+                    RoleId = employee.RoleId,
+                    RoleNameTh = role != null ? role.NameTh : null,
+                    IsEnable = employee.IsEnable,
+                })
+                .Skip((int)skip)
+                .Take(request.PageSize)
+                .ToListAsync(cancellationToken);
+
+            // One query for the whole page.
+            var groups = await LoadGroupsAsync(data.Select(e => e.Id!).ToList(), cancellationToken);
+            foreach (var row in data)
+            {
+                row.Groups = groups[row.Id!].ToList();
+            }
+        }
+
+        return Ok(new PagedEnvelope<EmployeeListItemResponse>
+        {
+            Message = total == 0 ? "ไม่พบข้อมูล" : $"พบข้อมูล {total} รายการ",
+            Data = data,
+            Meta = new PagedMeta
+            {
+                Pagination = new PaginationMeta
+                {
+                    CurrentPage = request.PageNumber,
+                    PerPage = request.PageSize,
+                    Total = total,
+                    TotalPages = (int)Math.Ceiling(total / (double)request.PageSize),
+                },
+            },
+        });
+    }
+
+    /// <summary>
+    /// Returns one employee's <c>TblEmployee</c> row without the password, disabled employees included,
+    /// so an admin can load it into the edit form.
+    /// </summary>
+    [HttpGet("GetEmployeeById")]
+    [ProducesResponseType(typeof(EmployeeResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetEmployeeById([FromQuery] string? id, CancellationToken cancellationToken)
+    {
+        // Matched as given: ids are not case-folded anywhere else (login issues TblEmployee.Id as stored),
+        // and the DB collation is case-sensitive.
+        var employeeId = id?.Trim();
+        if (string.IsNullOrEmpty(employeeId))
+        {
+            ModelState.AddModelError(nameof(id), "An id is required.");
+            return ValidationProblem(ModelState);
+        }
+
+        var employee = await _db.TblEmployees
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken);
+
+        if (employee is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลพนักงาน"));
+        }
+
+        return Ok(await ToResponseAsync(employee, StatusCodes.Status200OK, cancellationToken));
+    }
+
+    /// <summary>
+    /// Replaces the editable columns of one employee and returns the row without the password. The user
+    /// name, password, picture and <c>Created</c>/<c>CreatedBy</c> are kept, and so are the groups unless
+    /// <c>groupIds</c> is sent; <c>Updated</c>/<c>UpdatedBy</c> come from the clock and the token.
+    /// </summary>
+    [HttpPut("UpdateEmployee")]
+    [ProducesResponseType(typeof(EmployeeResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> UpdateEmployee(
+        [FromQuery] string? id,
+        [FromBody] UpdateEmployeeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return Unauthorized(new MessageResponse(
+                StatusCodes.Status401Unauthorized,
+                "Token has no sub claim; cannot attribute the change."));
+        }
+
+        var employeeId = id?.Trim();
+        if (string.IsNullOrEmpty(employeeId))
+        {
+            ModelState.AddModelError(nameof(id), "An id is required.");
+            return ValidationProblem(ModelState);
+        }
+
+        // Tracked: TblEmployee.Id is unique in the data and declared as the key (ApplicationDbContext.Keys.cs).
+        var employee = await _db.TblEmployees
+            .FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken);
+
+        if (employee is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลพนักงาน"));
+        }
+
+        // Disabling yourself would lock you out at the next login.
+        if (employeeId == actingEmployeeId && request.IsEnable == "F")
+        {
+            ModelState.AddModelError(nameof(request.IsEnable), "You cannot disable your own account.");
+        }
+
+        // Current values pass unchecked, so a legacy id that is not in its lookup table does not stop an
+        // unchanged form from saving.
+        await ValidateLookupsAsync(
+            request.GenderId, request.RoleId, request.OrganizationId, employee, cancellationToken);
+
+        // Null means the groups are not edited, so nothing below touches them. The lock makes concurrent
+        // edits of one employee's groups take turns: TblEmployeeGroup has no unique key to stop a pair from
+        // being inserted twice.
+        var groupIds = ParseGroupIds(request.GroupIds);
+        await using var transaction = groupIds is null
+            ? null
+            : await _db.Database.BeginTransactionAsync(cancellationToken);
+        List<string> addedGroupIds = [];
+        List<string> removedGroupIds = [];
+        if (groupIds is not null)
+        {
+            var lockName = $"TblEmployeeGroup:{employee.Id}";
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC sp_getapplock @Resource = {lockName}, @LockMode = 'Exclusive', @LockOwner = 'Transaction'",
+                cancellationToken);
+
+            var currentGroupIds = await _db.TblEmployeeGroups.AsNoTracking()
+                .Where(eg => eg.EmployeeId == employee.Id)
+                .Select(eg => eg.GroupId!)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            addedGroupIds = groupIds.Except(currentGroupIds).ToList();
+            removedGroupIds = currentGroupIds.Except(groupIds).ToList();
+
+            // Only the added ones are checked: a group the employee is already in may have been disabled
+            // since, and an unchanged form must still save.
+            await ValidateAddedGroupsAsync(addedGroupIds, cancellationToken);
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        employee.GenderId = request.GenderId;
+        employee.SalutationTh = request.SalutationTh;
+        employee.FirstnameTh = request.FirstnameTh;
+        employee.LastnameTh = request.LastnameTh;
+        employee.SalutationEn = request.SalutationEn;
+        employee.FirstnameEn = request.FirstnameEn ?? string.Empty;
+        employee.LastnameEn = request.LastnameEn;
+        employee.Birthdate = FormatDate(request.Birthdate);
+        employee.ContactDetail = request.ContactDetail;
+        employee.Position = request.Position;
+        employee.DateHire = FormatDate(request.DateHire) ?? employee.DateHire;
+        employee.DateExpire = FormatDate(request.DateExpire);
+        employee.RoleId = request.RoleId;
+        employee.OrganizationId = request.OrganizationId;
+        employee.DefaultLanguage = request.DefaultLanguage;
+        employee.DefaultRowPerPage = request.DefaultRowPerPage.ToString(CultureInfo.InvariantCulture);
+        employee.IsEnable = request.IsEnable;
+        employee.Updated = FormatDate(DateTime.Now);
+        employee.UpdatedBy = actingEmployeeId;
+
+        await _db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await ChangeGroupsAsync(
+                employee.Id!, addedGroupIds, removedGroupIds, actingEmployeeId, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        _logger.LogInformation(
+            "Employee {EmployeeId} updated by {ActingEmployeeId}.",
+            employee.Id,
+            actingEmployeeId);
+
+        return Ok(await ToResponseAsync(employee, StatusCodes.Status200OK, cancellationToken));
+    }
+
+    /// <summary>
+    /// The distinct group ids in the form they are stored in (<c>" 05 "</c> becomes <c>"5"</c>), or null when
+    /// the caller sent no list. An id that is not a number is reported in <see cref="ControllerBase.ModelState"/>.
+    /// </summary>
+    private List<string>? ParseGroupIds(List<string?>? groupIds)
+    {
+        if (groupIds is null)
+        {
+            return null;
+        }
+
+        var result = new List<string>();
+        foreach (var groupId in groupIds)
+        {
+            if (int.TryParse(groupId?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                result.Add(id.ToString(CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                ModelState.AddModelError(nameof(CreateEmployeeRequest.GroupIds), $"'{groupId}' is not a group id.");
+            }
+        }
+
+        return result.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// A group can be given to an employee when it is one <c>GET /ListOfValues/GetEmployeeGroup</c> lists:
+    /// enabled, under an enabled main group.
+    /// </summary>
+    private async Task ValidateAddedGroupsAsync(List<string> groupIds, CancellationToken cancellationToken)
+    {
+        if (groupIds.Count == 0)
+        {
+            return;
+        }
+
+        var ids = groupIds.Select(id => int.Parse(id, CultureInfo.InvariantCulture)).ToList();
+        var selectable = await (
+            from g in _db.TblUserGroups.AsNoTracking()
+            join parent in _db.TblUserGroups.AsNoTracking() on g.RefGroupId equals parent.GroupId
+            where ids.Contains(g.GroupId)
+                && g.Enable == "T" && parent.Enable == "T" && parent.RefGroupId == parent.GroupId
+            select g.GroupId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in ids.Except(selectable))
+        {
+            ModelState.AddModelError(nameof(CreateEmployeeRequest.GroupIds), $"No enabled group with id '{id}'.");
+        }
+    }
+
+    /// <summary>
+    /// Writes the changed <c>TblEmployeeGroup</c> rows. SQL, because the table has no key and EF cannot track
+    /// it. The table has no audit columns either, so the log is the only record of the change.
+    /// </summary>
+    private async Task ChangeGroupsAsync(
+        string employeeId,
+        List<string> added,
+        List<string> removed,
+        string actingEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        foreach (var groupId in removed)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM TblEmployeeGroup WHERE EmployeeId = {employeeId} AND GroupId = {groupId}",
+                cancellationToken);
+        }
+
+        foreach (var groupId in added)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO TblEmployeeGroup (EmployeeId, GroupId)
+                SELECT {employeeId}, {groupId}
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM TblEmployeeGroup WHERE EmployeeId = {employeeId} AND GroupId = {groupId})
+                """, cancellationToken);
+        }
+
+        if (added.Count > 0 || removed.Count > 0)
+        {
+            _logger.LogInformation(
+                "Groups of employee {EmployeeId} changed by {ActingEmployeeId}: added [{Added}], removed [{Removed}].",
+                employeeId,
+                actingEmployeeId,
+                string.Join(", ", added),
+                string.Join(", ", removed));
+        }
+    }
+
+    /// <summary>The groups of each of the given employees, by name.</summary>
+    private async Task<ILookup<string, EmployeeGroupItemResponse>> LoadGroupsAsync(
+        List<string> employeeIds,
+        CancellationToken cancellationToken)
+    {
+        // TblEmployeeGroup.GroupId is text and has no key, so a pair could appear twice; Distinct drops repeats.
+        var rows = await (
+            from eg in _db.TblEmployeeGroups.AsNoTracking()
+            join g in _db.TblUserGroups.AsNoTracking() on eg.GroupId equals g.GroupId.ToString()
+            where employeeIds.Contains(eg.EmployeeId!)
+            select new { eg.EmployeeId, g.GroupId, g.RefGroupId, g.GroupName, g.Enable })
+            .Distinct()
+            .OrderBy(r => r.GroupName)
+            .ThenBy(r => r.GroupId)
+            .ToListAsync(cancellationToken);
+
+        return rows.ToLookup(
+            r => r.EmployeeId!,
+            r => new EmployeeGroupItemResponse
+            {
+                Id = r.GroupId.ToString(CultureInfo.InvariantCulture),
+                RefId = (r.RefGroupId ?? r.GroupId).ToString(CultureInfo.InvariantCulture),
+                Name = r.GroupName ?? string.Empty,
+                IsEnable = r.Enable ?? "F",
+            });
     }
 
     /// <summary>
     /// The schema has no FK constraints on these columns, so a bad id would otherwise be stored
     /// happily. Check them against the lookup tables and report them as validation errors.
     /// </summary>
-    private async Task ValidateLookupsAsync(CreateEmployeeRequest request, CancellationToken cancellationToken)
+    /// <param name="current">
+    /// The employee being updated, or null for a new one. A value equal to its current one is accepted
+    /// unchecked.
+    /// </param>
+    private async Task ValidateLookupsAsync(
+        string genderId,
+        string roleId,
+        string? organizationId,
+        TblEmployee? current,
+        CancellationToken cancellationToken)
     {
-        if (!await _db.TblGenders.AsNoTracking().AnyAsync(g => g.Id == request.GenderId, cancellationToken))
-        {
-            ModelState.AddModelError(nameof(request.GenderId), $"No TblGender row with Id '{request.GenderId}'.");
-        }
-
-        if (!await _db.TblRoles.AsNoTracking().AnyAsync(r => r.Id == request.RoleId, cancellationToken))
-        {
-            ModelState.AddModelError(nameof(request.RoleId), $"No TblRole row with Id '{request.RoleId}'.");
-        }
-
-        if (!string.IsNullOrEmpty(request.OrganizationId)
-            && !await _db.TblOrganizations.AsNoTracking()
-                .AnyAsync(o => o.Id == request.OrganizationId, cancellationToken))
+        if (genderId != current?.GenderId
+            && !await _db.TblGenders.AsNoTracking().AnyAsync(g => g.Id == genderId, cancellationToken))
         {
             ModelState.AddModelError(
-                nameof(request.OrganizationId),
-                $"No TblOrganization row with Id '{request.OrganizationId}'.");
+                nameof(CreateEmployeeRequest.GenderId),
+                $"No TblGender row with Id '{genderId}'.");
+        }
+
+        if (roleId != current?.RoleId
+            && !await _db.TblRoles.AsNoTracking().AnyAsync(r => r.Id == roleId, cancellationToken))
+        {
+            ModelState.AddModelError(
+                nameof(CreateEmployeeRequest.RoleId),
+                $"No TblRole row with Id '{roleId}'.");
+        }
+
+        if (!string.IsNullOrEmpty(organizationId)
+            && organizationId != current?.OrganizationId
+            && !await _db.TblOrganizations.AsNoTracking()
+                .AnyAsync(o => o.Id == organizationId, cancellationToken))
+        {
+            ModelState.AddModelError(
+                nameof(CreateEmployeeRequest.OrganizationId),
+                $"No TblOrganization row with Id '{organizationId}'.");
         }
     }
 
     [return: NotNullIfNotNull(nameof(value))]
     private static string? FormatDate(DateTime? value) =>
         value?.ToString(LegacyDateFormat, CultureInfo.InvariantCulture);
+
+    private async Task<EmployeeResponse> ToResponseAsync(
+        TblEmployee employee,
+        int statusCode,
+        CancellationToken cancellationToken)
+    {
+        var groups = await LoadGroupsAsync([employee.Id!], cancellationToken);
+        var response = ToResponse(employee, statusCode);
+        response.Groups = groups[employee.Id!].ToList();
+        return response;
+    }
 
     private static EmployeeResponse ToResponse(TblEmployee employee, int statusCode) => new()
     {

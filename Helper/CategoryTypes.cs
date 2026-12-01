@@ -14,4 +14,6 @@ public static class CategoryTypes
 
     /// <summary>ประเภทการดำเนินการ (งาน), for <c>TblActivity.CategoryId</c>.</summary>
     public const string Activity = "ACTIVITY";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Contact, Service, Activity };
 }

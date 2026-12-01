@@ -5,6 +5,8 @@
 (`POST /Services/AddNewService`)
 
 > อ้างอิงโค้ด: `Controllers/ListOfValuesController.cs` (`GetChannel`), `Dtos/LookupItemResponse.cs`
+>
+> เพิ่ม/แก้ไข/ลบช่องทาง และดูแถวที่ปิดแล้ว ใช้ [Channel.md](Channel.md)
 
 ---
 
@@ -56,7 +58,7 @@
 ]
 ```
 
-ใช้เป็นตัวอย่างเท่านั้น **อย่า hard-code รายการหรือ id** ในหน้าเว็บ เพราะเพิ่ม/ปิดช่องทางได้จาก DB
+ใช้เป็นตัวอย่างเท่านั้น **อย่า hard-code รายการหรือ id** ในหน้าเว็บ เพราะเพิ่ม/ปิดช่องทางได้จากหน้าผู้ดูแลระบบ
 
 ### 2.3 Status code
 
