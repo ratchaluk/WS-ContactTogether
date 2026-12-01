@@ -50,6 +50,7 @@
 |---|---|---|---|---|
 | `detail` | string | **ใช่** | 100 | เบอร์โทร หรืออีเมลเมื่อ `detailType` = `MAIL` ตัดช่องว่างหน้า/หลังให้ |
 | `detailType` | string \| null | | 50 | `MOBILE` (ค่าเริ่มต้นเมื่อว่าง), `HOME`, `OFFICE`, `FAX`, `MAIL` พิมพ์เล็กก็ได้ ค่าอื่น = 400 รายการนี้ดึงได้จาก `GET /ListOfValues/GetAccountDetailType` ([GetAccountDetailType.md](GetAccountDetailType.md)) |
+| `regionId` | string \| null | | 50 | (เพิ่ม 1 ธ.ค. 2569) id ของภูมิภาค (`TblRegion`) ที่เปิดใช้งาน **ปกติไม่ต้องส่ง** ไม่ส่ง / `null` / `""` = backend หาจากเบอร์ให้ (อีเมลหรือหาไม่พบ = `null`) ส่ง id ที่ไม่มี = 400 `errors["Contacts[i].RegionId"]` ดู [GetRegionByPhoneNo.md](GetRegionByPhoneNo.md) |
 
 - **ชนิดเดียวกันมีหลายรายการได้:** เช่น `MOBILE` 2 เบอร์
 - **รายการซ้ำนับเป็นอันเดียว:** ชนิดและค่าเดียวกันซ้ำ backend เก็บแถวเดียว
@@ -86,7 +87,7 @@ Authorization: Bearer <token>
 | HTTP | เมื่อไร | Body |
 |---|---|---|
 | 201 | สร้างสำเร็จ | `AccountResponse` ดูข้อ 3.1 |
-| 400 | ไม่มี `firstnameTh`, ข้อความยาวเกิน, `genderId` / `areaId` ไม่มีอยู่, `detailType` ผิด, JSON ผิดรูป | ProblemDetails (`errors.<field>`) |
+| 400 | ไม่มี `firstnameTh`, ข้อความยาวเกิน, `genderId` / `areaId` ไม่มีอยู่, `detailType` ผิด, `regionId` ไม่มีอยู่, JSON ผิดรูป | ProblemDetails (`errors.<field>`) |
 | 401 | ไม่มี token, token หมดอายุ หรือ logout แล้ว | ว่าง |
 | 500 | ข้อผิดพลาดฝั่ง server | ว่าง หรือ JSON (อย่าพึ่งรูปแบบ) |
 
@@ -117,8 +118,8 @@ Authorization: Bearer <token>
   "updated": "11/18/2026 9:30",
   "updatedBy": "A279A78DFDF442F6B6CD1D2BE13555B4",
   "contacts": [
-    { "id": "<id>", "detailType": "MOBILE", "detail": "0812345678" },
-    { "id": "<id>", "detailType": "MAIL", "detail": "sirapa@example.com" }
+    { "id": "<id>", "detailType": "MOBILE", "detail": "0812345678", "regionId": "c47325a3-3aed-f111-8e93-96f1f7a12f5e", "regionName": "มือถือ" },
+    { "id": "<id>", "detailType": "MAIL", "detail": "sirapa@example.com", "regionId": null, "regionName": null }
   ]
 }
 ```
@@ -149,6 +150,7 @@ Authorization: Bearer <token>
 | **`areaId`** | ทำ drop-down จังหวัด → อำเภอ → ตำบล จาก `GetArea` ([AreaId.md](AreaId.md)) ส่ง id ชั้นที่ลึกที่สุดที่เลือก |
 | **ไม่ส่ง `contacts`** | สร้างผู้ติดต่อโดยไม่มีเบอร์ (ผู้ติดต่อเดิมทุกคนมีอย่างน้อย 1 รายการ แนะนำให้ฟอร์มบังคับกรอกอย่างน้อย 1 ช่อง) |
 | **ข้อความไม่ถูกตัดช่องว่าง** | ยกเว้น `detail` ใน `contacts` ที่ตัดให้ ฟิลด์อื่นให้ตัดช่องว่างก่อนส่ง |
+| **ภูมิภาคมีเฉพาะ response ของ API นี้** | `GetAccountById`, `GetAccounts`, `AddAccountDetail`, `UpdateAccountDetail` ยังไม่ส่ง `regionId` (1 ธ.ค. 2569) |
 | **ข้อมูลส่วนบุคคล** | อย่าเก็บ response ลง `localStorage` หรือ log |
 
 ---
@@ -163,13 +165,13 @@ export interface AddAccountBody {
   genderId?: string | null; birthdate?: string | null;   // "M/d/yyyy H:mm"
   address?: string | null; zipcode?: string | null; remark?: string | null;
   isScret?: "T" | "F"; isEnable?: "T" | "F";
-  contacts?: { detailType?: "MOBILE" | "HOME" | "OFFICE" | "FAX" | "MAIL" | null; detail: string }[];
+  contacts?: { detailType?: "MOBILE" | "HOME" | "OFFICE" | "FAX" | "MAIL" | null; detail: string; regionId?: string | null }[];
 }
 
 export interface AddAccountResult {
   statusCode: number; id: string;
   firstnameTh: string | null; lastnameTh: string | null;
-  contacts: { id: string; detailType: string; detail: string }[];
+  contacts: { id: string; detailType: string; detail: string; regionId: string | null; regionName: string | null }[];
   // field อื่นเหมือน AccountSearchResult ยกเว้นไม่มี fullName / gender
 }
 

@@ -101,6 +101,36 @@ public class ListOfValuesController : ControllerBase
     }
 
     /// <summary>
+    /// คืนภูมิภาค (<c>TblRegion</c>) ของเบอร์โทร หาจากเลข 3 ตัวแรกใน <c>TblPhoneRegion</c> ส่วนที่ขึ้นต้นด้วย
+    /// 033, 06, 08 หรือ 09 คือ "มือถือ" หาไม่พบ (เช่น เบอร์สั้น 1111) = 404
+    /// </summary>
+    [HttpGet("GetRegionByPhoneNo")]
+    [Authorize]
+    [ProducesResponseType(typeof(RegionByPhoneNoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetRegionByPhoneNo(
+        [FromQuery] string? phoneNo,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(phoneNo))
+        {
+            ModelState.AddModelError(nameof(phoneNo), "A phone number is required.");
+            return ValidationProblem(ModelState);
+        }
+
+        var regions = await RegionLookup.LoadAsync(_db, cancellationToken);
+        var region = regions.FindByPhoneNo(phoneNo);
+        if (region is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบภูมิภาคของเบอร์โทรนี้"));
+        }
+
+        return Ok(new RegionByPhoneNoResponse { RegionId = region.Id, RegionName = region.Name });
+    }
+
+    /// <summary>
     /// คืนจังหวัด อำเภอ และตำบลที่เปิดใช้งานทั้งหมดในครั้งเดียว สำหรับ drop-down ที่อยู่ 3 ตัวที่ผูกกัน
     /// แต่ละรายการมี id ของระดับแม่ติดมาด้วย เลือกตำบลแล้วเติมอำเภอและจังหวัดได้ เลือกอำเภอแล้วเติมจังหวัดได้
     /// รายการที่ระดับแม่ถูกปิดใช้งานจะไม่ถูกส่งมา

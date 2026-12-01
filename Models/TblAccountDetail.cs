@@ -22,4 +22,6 @@ public partial class TblAccountDetail
     public string? Updated { get; set; }
 
     public string UpdatedBy { get; set; } = null!;
+
+    public Guid? RegionId { get; set; }
 }

@@ -1,5 +1,6 @@
 using ContactTogetherApi.Data;
 using ContactTogetherApi.Dtos;
+using ContactTogetherApi.Helper;
 using ContactTogetherApi.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -34,6 +35,7 @@ public class ContactController : ControllerBase
     /// <c>ID</c> สร้างให้อัตโนมัติ <c>CreatedBy</c> มาจาก token และ <c>ContactEnd</c> คือเวลาที่บันทึก
     /// (ถ้าเปิดเรื่องใหม่จากสายนี้ <c>AddNewService</c> จะเลื่อนเป็นเวลาบันทึกเรื่อง)
     /// <c>CategoryId</c> ต้องเป็นรายการสุดท้าย (leaf) ของ <c>GetContactType</c>
+    /// <c>RegionId</c> ไม่ส่งมา = หาจากเบอร์ (<see cref="RegionLookup"/>)
     /// </summary>
     [HttpPost("AddNewContact")]
     [ProducesResponseType(typeof(ContactResponse), StatusCodes.Status201Created)]
@@ -66,6 +68,14 @@ public class ContactController : ControllerBase
         ValidateContactStart(request.ContactStart, now);
         var channelNameTh = await FindEnabledChannelNameAsync(channelId, cancellationToken);
         var categoryNameTh = await FindSelectableCallTypeNameAsync(categoryId, cancellationToken);
+        var regions = await RegionLookup.LoadAsync(_db, cancellationToken);
+        if (!regions.TryResolve(request.RegionId, contactDetail, out var region))
+        {
+            ModelState.AddModelError(
+                nameof(request.RegionId),
+                $"No enabled TblRegion row with Id '{request.RegionId}'.");
+        }
+
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -89,6 +99,7 @@ public class ContactController : ControllerBase
             CreatedBy = actingEmployeeId,
             ContactStart = contactStart,
             ContactEnd = now,
+            RegionId = region?.Id,
         };
 
         _db.TblContacts.Add(contact);
@@ -108,6 +119,8 @@ public class ContactController : ControllerBase
             ChannelNameTh = channelNameTh,
             CategoryId = categoryId,
             CategoryNameTh = categoryNameTh,
+            RegionId = region?.Id,
+            RegionName = region?.Name,
             ContactStart = contact.ContactStart,
             ContactEnd = contact.ContactEnd,
             CreatedBy = actingEmployeeId,

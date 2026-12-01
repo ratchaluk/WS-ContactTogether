@@ -125,6 +125,13 @@ Authorization: Bearer {{token}}
 ###
 
 
+# Region of a phone number - { regionId, regionName } by its first 3 digits in TblPhoneRegion; numbers starting
+# 033/06/08/09 = มือถือ. Length is not checked. Dashes, spaces and +66 (send it as %2B66) are accepted. 404 = no region, 400 = blank.
+GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetRegionByPhoneNo?phoneNo=021234567
+Authorization: Bearer {{token}}
+
+###
+
 # Address dataset - every province / district / subdistrict for the three linked drop-downs.
 # Returns { version, province[{id,name}], district[{id,provinceId,name}],
 # subdistrict[{id,districtId,name,zipcode}] }. version changes only when the data does.
@@ -558,6 +565,7 @@ Authorization: Bearer {{token}}
 # Add an account (TblAccount). contacts is optional (max 10): each item saves a TblAccountDetail row
 # (AccountId = the new account's Id), in the same transaction. detailType is MOBILE (default),
 # HOME, OFFICE, FAX or MAIL; anything else is 400. The 201 response lists them under contacts.
+# contacts[].regionId (an enabled TblRegion.Id) is optional: left out = looked up from the number, null if none.
 POST {{ContactTogetherApi_HostAddress}}/Account/AddNewAccount
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -957,7 +965,8 @@ Accept: text/event-stream
 # channelId comes from GetChannel; categoryId is a leaf of GetContactType (the drop-down item, or
 # the radio itself when it has none). ID, CreatedBy (token sub) and ContactEnd (now; AddNewService later
 # moves it to the time a service opened from this call is saved) are set by the server; contactStart is
-# optional (Thai local time, no offset/Z, defaults to now).
+# optional (Thai local time, no offset/Z, defaults to now). regionId (an enabled TblRegion.Id) is optional too:
+# left out = looked up from contactDetail, null if none; unknown = 400. The 201 carries regionId / regionName.
 # 201 = the saved row with channelNameTh / categoryNameTh.
 #
 # NOTE: every 201 case writes a real row. They all use contactDetail 0899999999 so the test rows can

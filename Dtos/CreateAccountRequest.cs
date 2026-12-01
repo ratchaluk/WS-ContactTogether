@@ -63,5 +63,5 @@ public class CreateAccountRequest
     /// กับบัญชีที่สร้าง ไม่ส่งมาก็ได้ (ไม่สร้างแถว) สูงสุด 10 รายการ รายการที่ชนิดและค่าซ้ำกันนับเป็นอันเดียว
     /// <c>PUT UpdateAccountById</c> ไม่สนใจ field นี้
     /// </summary>
-    public List<AccountContactRequest> Contacts { get; set; } = [];
+    public List<CreateAccountContactRequest> Contacts { get; set; } = [];
 }

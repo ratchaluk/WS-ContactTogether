@@ -58,11 +58,15 @@ public partial class ApplicationDbContext : DbContext
 
     public virtual DbSet<TblPage> TblPages { get; set; }
 
+    public virtual DbSet<TblPhoneRegion> TblPhoneRegions { get; set; }
+
     public virtual DbSet<TblProvince> TblProvinces { get; set; }
 
     public virtual DbSet<TblReOpenService> TblReOpenServices { get; set; }
 
     public virtual DbSet<TblReference> TblReferences { get; set; }
+
+    public virtual DbSet<TblRegion> TblRegions { get; set; }
 
     public virtual DbSet<TblRemark> TblRemarks { get; set; }
 
@@ -579,6 +583,24 @@ public partial class ApplicationDbContext : DbContext
             entity.Property(e => e.UpdatedBy).HasMaxLength(100);
         });
 
+        modelBuilder.Entity<TblPhoneRegion>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("PK__TblPhone__3214EC07446B1D20");
+
+            entity.ToTable("TblPhoneRegion");
+
+            entity.Property(e => e.Id).HasDefaultValueSql("(newsequentialid())", "DF_PhoneRegionId");
+            entity.Property(e => e.Created).HasDefaultValueSql("(sysutcdatetime())");
+            entity.Property(e => e.CreatedBy).HasMaxLength(50);
+            entity.Property(e => e.IsEnable)
+                .HasMaxLength(1)
+                .IsUnicode(false)
+                .HasDefaultValue("T");
+            entity.Property(e => e.Number)
+                .HasMaxLength(3)
+                .IsUnicode(false);
+        });
+
         modelBuilder.Entity<TblProvince>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("PK__Province__3214EC077211B2D9");
@@ -619,6 +641,22 @@ public partial class ApplicationDbContext : DbContext
             entity.Property(e => e.NameEn).HasMaxLength(200);
             entity.Property(e => e.NameTh).HasMaxLength(200);
             entity.Property(e => e.UpdatedBy).HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<TblRegion>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("PK__TblRegio__3214EC079D5BD71D");
+
+            entity.ToTable("TblRegion");
+
+            entity.Property(e => e.Id).HasDefaultValueSql("(newsequentialid())", "DF_RegionId");
+            entity.Property(e => e.Created).HasDefaultValueSql("(sysutcdatetime())");
+            entity.Property(e => e.CreatedBy).HasMaxLength(50);
+            entity.Property(e => e.IsEnable)
+                .HasMaxLength(1)
+                .IsUnicode(false)
+                .HasDefaultValue("T");
+            entity.Property(e => e.RegionName).HasMaxLength(50);
         });
 
         modelBuilder.Entity<TblRemark>(entity =>
