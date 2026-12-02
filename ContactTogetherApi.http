@@ -14,7 +14,7 @@ POST {{ContactTogetherApi_HostAddress}}/Auth/login
 Content-Type: application/json
 
 {
-  "userName": "man",
+  "userName": "indy",
   "password": "1234"
 }
 
@@ -1512,4 +1512,17 @@ Content-Type: application/json
 GET {{ContactTogetherApi_HostAddress}}/Helper/time/stream
 Accept: text/event-stream
 
+###
+
+###
+POST {{ContactTogetherApi_HostAddress}}/Report/GetReport08
+Content-Type: application/json
+
+{
+  "p_Start": "2026-07-01T00:00:00",
+  "p_Finish": "2026-12-31T23:59:59",
+  "p_ServiceTitle": "345AAC1D-96E2-F111-8E93-96F1F7A12F5E",
+  "pageNumber": 1,
+  "pageSize": 20
+}
 ###

@@ -44,3 +44,18 @@ public class ServiceRequestReportRequestService : ServiceRequestReportDateTimeRe
     [DefaultValue(20)]
     public int PageSize { get; set; } = 20;
 }
+
+public class ServiceRequestReportRequestServiceTitle : ServiceRequestReportDateTimeRequest
+{
+    // TblCategory.Id ของประเภทบริการระดับบนสุด (Q&A, Claim, Literature, Contact Info, …) เทียบกับ TblService.CategoryId
+    [DefaultValue("345AAC1D-96E2-F111-8E93-96F1F7A12F5E")]
+    public string? P_ServiceTitle { get; set; }
+
+    // แบ่งหน้า: หน้าเริ่มที่ 1
+    [DefaultValue(1)]
+    public int PageNumber { get; set; } = 1;
+
+    // จำนวนรายการต่อหน้า
+    [DefaultValue(20)]
+    public int PageSize { get; set; } = 20;
+}

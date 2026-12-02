@@ -29,6 +29,7 @@ public class ServiceRequestReportDto
 {
     public string? Code { get; set; }
     public string? Summary { get; set; }
+    public string? Title { get; set; }
     public string? Detail { get; set; }
     public string SrReferenceLink { get; set; }
 
@@ -39,6 +40,7 @@ public class ServiceRequestReportDto
     public DateTime? Created { get; set; }
 
     public string? ANumber { get; set; }
+    public string? ARegion { get; set; }
 
     public string? ChannelName { get; set; }
     public string? SrTypeName { get; set; }
