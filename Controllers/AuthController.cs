@@ -18,6 +18,7 @@ public class AuthController : ControllerBase
     private readonly IPasswordVerifier _passwordVerifier;
     private readonly ITokenService _tokenService;
     private readonly ITokenRevocationStore _revocationStore;
+    private readonly ISessionService _sessions;
     private readonly ILogger<AuthController> _logger;
     private readonly IHostEnvironment _environment;
 
@@ -26,6 +27,7 @@ public class AuthController : ControllerBase
         IPasswordVerifier passwordVerifier,
         ITokenService tokenService,
         ITokenRevocationStore revocationStore,
+        ISessionService sessions,
         ILogger<AuthController> logger,
         IHostEnvironment environment)
     {
@@ -33,15 +35,22 @@ public class AuthController : ControllerBase
         _passwordVerifier = passwordVerifier;
         _tokenService = tokenService;
         _revocationStore = revocationStore;
+        _sessions = sessions;
         _logger = logger;
         _environment = environment;
     }
 
-    /// <summary>Authenticates an employee by user name and password and issues a JWT.</summary>
+    /// <summary>
+    /// Authenticates an employee by user name and password and issues a JWT. Every attempt for an existing
+    /// employee is logged in <c>TblLoginHistory</c>, and a success opens a <c>TblSession</c> row. The session
+    /// expires after <c>Session:IdleMinutes</c> without a call (each authorized call extends it) and at the
+    /// latest at <c>expiresAtUtc</c>.
+    /// </summary>
     [HttpPost("login")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
         // The DB collation is Thai_100_CS_AI, so this comparison is case-sensitive in SQL.
@@ -54,15 +63,10 @@ public class AuthController : ControllerBase
         {
             _logger.LogInformation("Failed login attempt for user name {UserName}.", request.UserName);
 
-            // TEMPORARY, do not commit: shows the submitted password while debugging login.
-            if (_environment.IsDevelopment())
+            // TblLoginHistory.EmployeeId is NOT NULL, so an unknown user name is only logged above.
+            if (employee is not null)
             {
-                _logger.LogWarning(
-                    "[DEV ONLY] Login failed for {UserName}: user found = {UserFound}, given password = '{Password}', hash = {Hash}.",
-                    request.UserName,
-                    employee is not null,
-                    request.Password,
-                    _passwordVerifier.Hash(request.Password));
+                await _sessions.RecordFailedLoginAsync(employee, "Failed: wrong password", HttpContext, cancellationToken);
             }
 
             return Unauthorized(new MessageResponse(
@@ -72,6 +76,7 @@ public class AuthController : ControllerBase
 
         if (!IsFlagTrue(employee.IsEnable))
         {
+            await _sessions.RecordFailedLoginAsync(employee, "Failed: account disabled", HttpContext, cancellationToken);
             return Unauthorized(new MessageResponse(
                 StatusCodes.Status401Unauthorized,
                 "This account is disabled."));
@@ -79,12 +84,27 @@ public class AuthController : ControllerBase
 
         if (IsExpired(employee.DateExpire))
         {
+            await _sessions.RecordFailedLoginAsync(employee, "Failed: account expired", HttpContext, cancellationToken);
             return Unauthorized(new MessageResponse(
                 StatusCodes.Status401Unauthorized,
                 "This account has expired."));
         }
 
         var token = _tokenService.CreateToken(employee);
+
+        try
+        {
+            await _sessions.StartAsync(employee, token, HttpContext, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Without its TblSession row the token would be rejected on its first call anyway.
+            _logger.LogError(ex, "Could not save the session of employee {EmployeeId}.", employee.Id);
+            return StatusCode(StatusCodes.Status500InternalServerError, new MessageResponse(
+                StatusCodes.Status500InternalServerError,
+                "เกิดข้อผิดพลาดภายในระบบ"));
+        }
+
         _logger.LogInformation("Employee {EmployeeId} logged in.", employee.Id);
 
         return Ok(new LoginResponse
@@ -130,12 +150,15 @@ public class AuthController : ControllerBase
         });
     }
 
-    /// <summary>Revokes the JWT presented in the Authorization header for the rest of its lifetime.</summary>
+    /// <summary>
+    /// Ends the session of the JWT presented in the Authorization header (<c>TblSession.ExpiresAt</c> = now)
+    /// and revokes the token for the rest of its lifetime.
+    /// </summary>
     [HttpPost("logout")]
     [Authorize]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public IActionResult Logout()
+    public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
         var tokenId = User.FindFirstValue(JwtRegisteredClaimNames.Jti);
         if (string.IsNullOrEmpty(tokenId))
@@ -143,6 +166,13 @@ public class AuthController : ControllerBase
             return Unauthorized(new MessageResponse(
                 StatusCodes.Status401Unauthorized,
                 "Token has no jti claim and cannot be revoked."));
+        }
+
+        // The DB session ends it on every instance; the memory store also closes this instance's
+        // open InboxStreams at their next heartbeat.
+        if (Guid.TryParse(tokenId, out var sessionId))
+        {
+            await _sessions.EndAsync(sessionId, cancellationToken);
         }
 
         _revocationStore.Revoke(tokenId, GetExpiry());

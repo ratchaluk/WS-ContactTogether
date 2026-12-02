@@ -51,8 +51,9 @@ dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<value>"
 dotnet user-secrets set "Jwt:Key" "<random value, 32+ chars>"
 ```
 
-The rest of the `Jwt` section (`Issuer`, `Audience`, `ExpiresMinutes`) is safe to keep in
-`appsettings.json`.
+The rest of the `Jwt` section (`Issuer`, `Audience`, `ExpiresMinutes`) and the `Session` section are
+safe to keep in `appsettings.json`. `ExpiresMinutes` (720) is the longest a session can last. Inactivity
+(`Session:IdleMinutes`) ends it sooner.
 
 ### Regenerating the data layer
 
@@ -97,9 +98,10 @@ these with free-form Thai messages.
   frontend itself still calls through its Vercel rewrite (`/api/backend/*`), which needs no CORS.
   Narrow the policy to the real frontend origins before release if open access is not wanted.
 - [Reports/](Reports/): report export layouts and the PDF/Excel writers (see Exports below).
-- [Auth/](Auth/): hand-written auth services registered as singletons. `JwtTokenService`
+- [Auth/](Auth/): hand-written auth services. The singletons: `JwtTokenService`
   issues tokens, `PasswordVerifier` checks `TblEmployee.UserPassword`, and
-  `MemoryTokenRevocationStore` holds logged-out `jti` values.
+  `MemoryTokenRevocationStore` holds logged-out `jti` values. `SessionService` (scoped) owns
+  `TblSession`/`TblLoginHistory` (see Authentication).
 - [Realtime/](Realtime/): `InboxNotifier` (singleton `IInboxNotifier`) pushes "inbox may have changed"
   signals to the open `GET /Home/InboxStream` connections of an employee (see `HomeController` below).
 - [Data/ApplicationDbContext.cs](Data/ApplicationDbContext.cs): a single `partial` DbContext with
@@ -232,11 +234,20 @@ Endpoints opt in with `[Authorize]`; anything without it is anonymous.
   passwords through it. **Do not switch to a plain `MD5(password)`**: it matches almost no rows.
   `Verify` also accepts a bare MD5 digest, an ASP.NET Core PBKDF2 hash, and plain text; the plain-text
   fallback is on by default, so set `Auth:AllowLegacyPlaintextPasswords` to `false` once no rows need it.
-- **Logout** — JWTs are stateless, so logout records the token's `jti` in
-  [Auth/MemoryTokenRevocationStore.cs](Auth/MemoryTokenRevocationStore.cs) until its `exp`, and the
-  `OnTokenValidated` event in `Program.cs` rejects it from then on. The store is per-process: scaling
-  out to more than one instance requires a shared store (Redis or a table). `InboxNotifier` is
-  per-process too and would need a shared bus (Redis pub/sub) across instances.
+- **Sessions** (since 2026-12-02, [Auth/SessionService.cs](Auth/SessionService.cs), frontend guide
+  [docs/Session.md](docs/Session.md)) — login writes `TblLoginHistory` (success, and failures of an existing
+  employee with the reason in `Remark`) and opens a `TblSession` row whose `Id` is the token's `jti`.
+  `TokenHash` is the SHA-256 hex of the token, never the token itself. `ServerName` holds the caller's
+  `User-Agent`. `OnTokenValidated` in `Program.cs` calls `ISessionService.ReSignAsync` (the "ReSignToken")
+  on every request with a token. It rejects a missing, expired or ended session (401), and slides
+  `ExpiresAt` to now + `Session:IdleMinutes` (60), capped at `SessionTime` + `Jwt:ExpiresMinutes`
+  (720, the token's own lifetime). It writes at most once per `Session:ReSignIntervalSeconds`. Endpoints
+  marked `[SkipSessionReSign]` (`InboxStream`) only check the session. A token without a session row (any
+  hand-signed test token) is rejected.
+- **Logout** — sets `TblSession.ExpiresAt` to now, which works on every instance. It also records the
+  `jti` in [Auth/MemoryTokenRevocationStore.cs](Auth/MemoryTokenRevocationStore.cs) until its `exp`, which
+  is per-process and lets open InboxStreams on this instance close at the next heartbeat. `InboxNotifier`
+  is per-process too and would need a shared bus (Redis pub/sub) across instances.
 - **Claims** — `sub` = `TblEmployee.Id`, `name` = `UserName`, `role` = `RoleId`, `org` =
   `OrganizationId`, `lang` = `DefaultLanguage`. Inbound claim mapping is disabled, so these arrive
   under exactly those names (constants are in [Auth/AuthClaimTypes.cs](Auth/AuthClaimTypes.cs)).

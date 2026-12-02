@@ -15,5 +15,9 @@ public class JwtSettings
     /// <summary>HMAC-SHA256 signing key. Must be at least 32 characters.</summary>
     public string Key { get; set; } = string.Empty;
 
-    public int ExpiresMinutes { get; set; } = 60;
+    /// <summary>
+    /// Lifetime of a token, and so the longest a session can last however active it is (12 h by
+    /// default). Inactivity ends a session sooner: see <see cref="SessionSettings.IdleMinutes"/>.
+    /// </summary>
+    public int ExpiresMinutes { get; set; } = 720;
 }

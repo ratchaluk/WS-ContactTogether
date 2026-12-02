@@ -125,10 +125,12 @@ public class HomeController : ControllerBase
     /// รายการรับแบบ real-time: Server-Sent Events (<c>text/event-stream</c>) ของพนักงานที่เรียก
     /// ส่ง <c>event: ready</c> ทันทีที่ต่อติด และ <c>event: inbox</c> (<see cref="InboxSignal"/>) เมื่อรายการรับอาจเปลี่ยน
     /// ทั้งสองแบบให้ frontend โหลด <c>GetInboxServices</c> ใหม่ ไม่ได้ส่งรายการมาด้วย ส่ง heartbeat (<c>: ping</c>)
-    /// ทุก 25 วินาที ปิดเองเมื่อ logout, token หมดอายุ หรือครบ 30 นาที แล้ว EventSource ต่อใหม่เอง
+    /// ทุก 25 วินาที ปิดเองเมื่อ logout, token หรือ session หมดอายุ หรือครบ 30 นาที แล้ว EventSource ต่อใหม่เอง
+    /// การต่อ stream ไม่นับเป็นการใช้งาน จึงไม่ต่ออายุ session (<see cref="SkipSessionReSignAttribute"/>)
     /// Swagger "Try it out" จะค้าง เพราะ stream ไม่จบ
     /// </summary>
     [HttpGet("InboxStream")]
+    [SkipSessionReSign] // EventSource reconnects by itself, which must not keep an idle session alive.
     [Produces("text/event-stream")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -148,6 +150,17 @@ public class HomeController : ControllerBase
             if (untilExpiry < lifetime)
             {
                 lifetime = untilExpiry > TimeSpan.Zero ? untilExpiry : TimeSpan.Zero;
+            }
+        }
+
+        // Also end with the session (TblSession.ExpiresAt, Thai local time). Other calls may extend it
+        // meanwhile; then the stream just ends early and EventSource reconnects with the new expiry.
+        if (HttpContext.Items[SessionService.SessionExpiresAtItem] is DateTime sessionExpiresAt)
+        {
+            var untilSessionEnd = sessionExpiresAt - DateTime.Now;
+            if (untilSessionEnd < lifetime)
+            {
+                lifetime = untilSessionEnd > TimeSpan.Zero ? untilSessionEnd : TimeSpan.Zero;
             }
         }
 

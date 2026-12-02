@@ -493,7 +493,7 @@ public partial class ApplicationDbContext : DbContext
         {
             entity.ToTable("TblLoginHistory");
 
-            entity.Property(e => e.Id).HasMaxLength(50);
+            entity.Property(e => e.Id).HasDefaultValueSql("(newsequentialid())", "DF_TblLoginHistory_Id");
             entity.Property(e => e.EmployeeId).HasMaxLength(50);
             entity.Property(e => e.IpAddress).HasMaxLength(50);
             entity.Property(e => e.UserName).HasMaxLength(100);
@@ -904,14 +904,11 @@ public partial class ApplicationDbContext : DbContext
         {
             entity.ToTable("TblSession");
 
-            entity.Property(e => e.Id).HasMaxLength(50);
+            entity.Property(e => e.Id).HasDefaultValueSql("(newsequentialid())", "DF_TblSession_Id");
             entity.Property(e => e.EmployeeId).HasMaxLength(50);
-            entity.Property(e => e.ExpiresAt).HasMaxLength(50);
             entity.Property(e => e.IpAddress).HasMaxLength(50);
-            entity.Property(e => e.LastActiveAt).HasMaxLength(50);
             entity.Property(e => e.ServerName).HasMaxLength(100);
-            entity.Property(e => e.SessionTime).HasMaxLength(50);
-            entity.Property(e => e.TokenHash).HasMaxLength(64);
+            entity.Property(e => e.TokenHash).IsUnicode(false);
         });
 
         modelBuilder.Entity<TblStatus>(entity =>
