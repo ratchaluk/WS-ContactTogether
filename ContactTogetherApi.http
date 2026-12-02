@@ -6,6 +6,9 @@ Accept: application/json
 ###
 
 # Login - returns { statusCode, token, tokenType, expiresAtUtc, employeeId, userName, roleId }
+# Writes TblLoginHistory (also failed attempts of an existing user) and opens a TblSession row.
+# The session ends after 60 min without an authorized call (each call extends it) and at the latest at
+# expiresAtUtc (12 h). After that every call answers 401: log in again. See docs/Session.md.
 # @name login
 POST {{ContactTogetherApi_HostAddress}}/Auth/login
 Content-Type: application/json
@@ -951,8 +954,9 @@ Authorization: Bearer {{token}}
 
 # Home - real-time inbox via Server-Sent Events. "event: ready" on connect, then "event: inbox" with
 # { reason, serviceId } (reason: assigned / updated / removed / received) whenever the caller's inbox may
-# have changed; reload GetInboxServices on either. ": ping" every 25 s. Closes on logout, token expiry
-# or after 30 min (EventSource reconnects). Endless stream; cancel the request to stop. 401 = no token.
+# have changed; reload GetInboxServices on either. ": ping" every 25 s. Closes on logout, token or session
+# expiry or after 30 min (EventSource reconnects). Opening it does not extend the session. Endless
+# stream; cancel the request to stop. 401 = no token or the session has ended.
 GET {{ContactTogetherApi_HostAddress}}/Home/InboxStream
 Authorization: Bearer {{token}}
 Accept: text/event-stream
@@ -1484,7 +1488,7 @@ Content-Type: application/json
 
 ###
 
-# Logout - revokes the presented token for the remainder of its lifetime
+# Logout - ends the session (TblSession.ExpiresAt = now) and revokes the presented token
 POST {{ContactTogetherApi_HostAddress}}/Auth/logout
 Authorization: Bearer {{token}}
 

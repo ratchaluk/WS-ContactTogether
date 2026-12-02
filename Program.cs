@@ -44,6 +44,8 @@ if (jwtSettings.Key.Length < 32)
 }
 
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
+builder.Services.Configure<SessionSettings>(builder.Configuration.GetSection(SessionSettings.SectionName));
+builder.Services.AddScoped<ISessionService, SessionService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ITokenRevocationStore, MemoryTokenRevocationStore>();
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
@@ -68,20 +70,39 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             RoleClaimType = AuthClaimTypes.Role,
         };
 
-        // Logout revokes a token by its jti; reject it here for the rest of its lifetime.
         options.Events = new JwtBearerEvents
         {
-            OnTokenValidated = context =>
+            OnTokenValidated = async context =>
             {
                 var tokenId = context.Principal?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
-                var store = context.HttpContext.RequestServices.GetRequiredService<ITokenRevocationStore>();
+                var services = context.HttpContext.RequestServices;
 
-                if (string.IsNullOrEmpty(tokenId) || store.IsRevoked(tokenId))
+                // Logout revokes a token by its jti; this instance rejects it at once without a DB read.
+                if (string.IsNullOrEmpty(tokenId) || services.GetRequiredService<ITokenRevocationStore>().IsRevoked(tokenId))
                 {
                     context.Fail("This token has been revoked.");
+                    return;
                 }
 
-                return Task.CompletedTask;
+                // ReSignToken: the token must have a live TblSession row (id = jti), and every call moves
+                // its expiry forward. A logout on any instance or 60 idle minutes end it here.
+                if (!Guid.TryParse(tokenId, out var sessionId) || context.SecurityToken is not JsonWebToken jwt)
+                {
+                    context.Fail("This token has no session.");
+                    return;
+                }
+
+                var extend = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<SkipSessionReSignAttribute>() is null;
+                var expiresAt = await services.GetRequiredService<ISessionService>()
+                    .ReSignAsync(sessionId, jwt.EncodedToken, extend, context.HttpContext.RequestAborted);
+
+                if (expiresAt is null)
+                {
+                    context.Fail("The session has expired.");
+                    return;
+                }
+
+                context.HttpContext.Items[SessionService.SessionExpiresAtItem] = expiresAt.Value;
             },
         };
     });
