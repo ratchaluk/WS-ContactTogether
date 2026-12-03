@@ -612,6 +612,89 @@ public partial class ReportController : ControllerBase
     }
 
 
+  [HttpPost("GetReport08")]
+    [ProducesResponseType(typeof(PagedEnvelope<ServiceRequestReportDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetReport08(
+        [FromBody] ServiceRequestReportRequestServiceTitle request,
+        CancellationToken cancellationToken)
+    {
+        // -------------------------
+        // วันที่ + เวลา
+        // -------------------------
+        if (!TryBuildDateTimeRange(request, out var start, out var finish, out var error))
+        {
+            ModelState.AddModelError(nameof(request.P_Start), error);
+            return ValidationProblem(ModelState);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.P_ServiceTitle))
+        {
+            ModelState.AddModelError(nameof(request.P_ServiceTitle), "กรุณาระบุ P_ServiceTitle");
+            return ValidationProblem(ModelState);
+        }
+
+        if (request.PageNumber < 1)
+        {
+            ModelState.AddModelError(nameof(request.PageNumber), "PageNumber ต้องมากกว่าหรือเท่ากับ 1");
+        }
+
+        if (request.PageSize < 1 || request.PageSize > MaxPageSize)
+        {
+            ModelState.AddModelError(nameof(request.PageSize), $"PageSize ต้องอยู่ระหว่าง 1 ถึง {MaxPageSize}");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        // Ids are upper-case and the collation is case-sensitive.
+        var serviceTitleId = request.P_ServiceTitle.Trim().ToUpperInvariant();
+
+        try
+        {
+            var allRows = await LoadReport08Async(start, finish, serviceTitleId, cancellationToken);
+
+            var total = allRows.Count;
+
+            var data = allRows
+                .OrderBy(x => x.Code)
+                .Skip((request.PageNumber - 1) * request.PageSize)
+                .Take(request.PageSize)
+                .ToList();
+
+            var message = total == 0 ? "ไม่พบข้อมูล" : $"พบข้อมูล {total} รายการ";
+
+            return Ok(new PagedEnvelope<ServiceRequestReportDto>
+            {
+                Status = "success",
+                Message = message,
+                Data = data,
+                Meta = new PagedMeta
+                {
+                    Pagination = new PaginationMeta
+                    {
+                        CurrentPage = request.PageNumber,
+                        PerPage = request.PageSize,
+                        Total = total,
+                        TotalPages = (int)Math.Ceiling(total / (double)request.PageSize),
+                    }
+                }
+            });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(
+                ex, "GetReport08 failed for {Start} - {Finish}, service title {ServiceTitle}.", start, finish, serviceTitleId);
+            return StatusCode(
+                StatusCodes.Status500InternalServerError,
+                new MessageResponse(StatusCodes.Status500InternalServerError, "เกิดข้อผิดพลาดภายในระบบ"));
+        }
+    }
+
+
 
     // ============================================================
     // Queries shared by GetReportXX (paged) and ExportReportXX (whole range)
@@ -668,6 +751,12 @@ public partial class ReportController : ControllerBase
                 on sr.AccountId equals acc.Id into accGroup
             from acc in accGroup.DefaultIfEmpty()
 
+              // AccountDetail
+            join accd in _db.TblAccountDetails.AsNoTracking()
+                on c1.ContactDetail equals accd.Detail into accdGroup
+            from accd in accdGroup.DefaultIfEmpty()
+
+
             // Gender
             join gen in _db.TblGenders.AsNoTracking()
                 on acc.GenderId equals gen.Id into genGroup
@@ -688,7 +777,18 @@ public partial class ReportController : ControllerBase
                 on sr.UpdatedBy equals emp3.Id into emp3Group
             from emp3 in emp3Group.DefaultIfEmpty()
 
-           
+
+             // Region (Region)
+            join reg in _db.TblRegions.AsNoTracking()
+               on accd.RegionId equals reg.Id into regGroup
+            from reg in regGroup.DefaultIfEmpty()
+
+
+            join srt in _db.TblServiceTitles.AsNoTracking()
+                on sr.ServiceTitleId equals srt.Id.ToString() into stTitleGroup
+            from srt in stTitleGroup.DefaultIfEmpty()
+
+
 
             where sr.IsEnable == "T"
               && sr.Created >= start
@@ -699,6 +799,7 @@ public partial class ReportController : ControllerBase
             select new ServiceRequestReportDto
             {
                 Code = sr.Code,
+                Title = srt != null ? srt.ServiceTitleText : "",
                 Summary = sr.Summary,
                 Detail = sr.Detail,
                 SrReferenceLink = sr.ServiceReferenceLink,
@@ -712,6 +813,7 @@ public partial class ReportController : ControllerBase
                 Created = sr.Created,
 
                 ANumber = c1.ContactDetail ?? "",
+                ARegion = reg != null ? reg.RegionName : "",
 
                 ChannelName = ch != null ? ch.NameTh : "",
                 SrTypeName = cat != null ? cat.NameTh : "",
@@ -1574,6 +1676,160 @@ public partial class ReportController : ControllerBase
 
         return rows.OrderBy(x => x.Code, StringComparer.Ordinal).ToList();
     }
+
+/// <summary>All Report 07 rows of one service type in the range, sorted by SR code.</summary>
+    private async Task<List<ServiceRequestReportDto>> LoadReport08Async(
+        DateTime start, DateTime finish, string serviceTitleId, CancellationToken cancellationToken)
+    {
+        // EF Core 10 cannot translate Count()/OFFSET over a Distinct() of this projection (it has
+        // constant/computed members and throws in the shaper). The proven .Distinct().ToListAsync()
+        // shape works, so materialise it and page in memory. DB cost matches the pre-paging
+        // behaviour; only the response payload is paged.
+        var rows = await (
+            from sr in _db.TblServices.AsNoTracking()
+
+            join st in _db.TblStatuses.AsNoTracking()
+                on sr.StatusId equals st.Id
+
+            // Activity
+            join ac in _db.TblActivities.AsNoTracking()
+                on sr.Id equals ac.ServiceId into acGroup
+            from ac in acGroup.DefaultIfEmpty()
+
+            // Contact
+            join c1 in _db.TblContacts.AsNoTracking()
+                on ac.ContactId equals c1.Id into cGroup
+            from c1 in cGroup.DefaultIfEmpty()
+
+            // Channel
+            join ch in _db.TblChannels.AsNoTracking()
+                on sr.ChannelIncomingId equals ch.Id into chGroup
+            from ch in chGroup.DefaultIfEmpty()
+
+            // Category
+            join cat in _db.TblCategories.AsNoTracking()
+                on sr.CategoryId equals cat.Id into catGroup
+            from cat in catGroup.DefaultIfEmpty()
+
+            // Reference
+            join rf in _db.TblReferences.AsNoTracking()
+                on sr.ServiceReference equals rf.Id into refGroup
+            from rf in refGroup.DefaultIfEmpty()
+
+            // Organization
+            join org in _db.TblOrganizations.AsNoTracking()
+                on sr.OrganizationId equals org.Id into orgGroup
+            from org in orgGroup.DefaultIfEmpty()
+
+            join org2 in _db.TblOrganizations.AsNoTracking()
+                on org.RefId equals org2.Id into org2Group
+            from org2 in org2Group.DefaultIfEmpty()
+
+            // Account
+            join acc in _db.TblAccounts.AsNoTracking()
+                on sr.AccountId equals acc.Id into accGroup
+            from acc in accGroup.DefaultIfEmpty()
+
+            // AccountDetail
+            join accd in _db.TblAccountDetails.AsNoTracking()
+                on c1.ContactDetail equals accd.Detail into accdGroup
+            from accd in accdGroup.DefaultIfEmpty()
+
+            // Gender
+            join gen in _db.TblGenders.AsNoTracking()
+                on acc.GenderId equals gen.Id into genGroup
+            from gen in genGroup.DefaultIfEmpty()
+
+            // Employee (Created)
+            join emp1 in _db.TblEmployees.AsNoTracking()
+                on sr.CreatedBy equals emp1.Id into emp1Group
+            from emp1 in emp1Group.DefaultIfEmpty()
+
+            // Employee (Owner)
+            join emp2 in _db.TblEmployees.AsNoTracking()
+                on sr.OwnerId equals emp2.Id into emp2Group
+            from emp2 in emp2Group.DefaultIfEmpty()
+
+            // Employee (Updated)
+            join emp3 in _db.TblEmployees.AsNoTracking()
+                on sr.UpdatedBy equals emp3.Id into emp3Group
+            from emp3 in emp3Group.DefaultIfEmpty()
+
+            // Region (Region)
+            join reg in _db.TblRegions.AsNoTracking()
+               on accd.RegionId equals reg.Id into regGroup
+            from reg in regGroup.DefaultIfEmpty()
+
+            // Service title: compare both keys as strings because the service value
+            // and the title key may use different CLR types in the database models.
+            join srt in _db.TblServiceTitles.AsNoTracking()
+                on sr.ServiceTitleId equals srt.Id.ToString() into stTitleGroup
+            from srt in stTitleGroup.DefaultIfEmpty()
+
+
+            where sr.IsEnable == "T"
+              && sr.ServiceTitleId == serviceTitleId
+              && sr.Created >= start
+              && sr.Created <= finish
+
+            select new ServiceRequestReportDto
+            {
+                Code = sr.Code,
+                Title = srt != null ? srt.ServiceTitleText : "",
+                Summary = sr.Summary,
+                Detail = sr.Detail,
+                SrReferenceLink = sr.ServiceReferenceLink,
+                SrOpened = sr.DateOpened.HasValue
+                    ? sr.DateOpened.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)
+                    : "",
+                SrClosed = sr.DateClosed.HasValue
+                    ? sr.DateClosed.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)
+                    : "",
+                SrRequireCallBack = sr.CallBack,
+                Created = sr.Created,
+
+                ANumber = c1.ContactDetail ?? "",
+                ARegion = reg != null ? reg.RegionName : "",
+
+                ChannelName = ch != null ? ch.NameTh : "",
+                SrTypeName = cat != null ? cat.NameTh : "",
+                SrReference = rf != null ? rf.NameTh : "",
+                SrStatusName = st.NameTh,
+
+                CreatedUName = emp1.UserName ?? "",
+                CreaterName = emp1.Id == null
+                    ? ""
+                    : $"{emp1.SalutationTh}{emp1.FirstnameTh} {emp1.LastnameTh}",
+                SkillAgentCreated =
+                    emp1.Id != null && EF.Functions.Like(emp1.Position ?? "", "%Claim%")
+                        ? 1 // ใส่ข้อมูลแสดง Info
+                        : 2,// ปล่อยว่าง
+                OwnerUName = emp2.UserName ?? "",
+                OwnerName = emp2.Id == null
+                    ? ""
+                    : $"{emp2.SalutationTh}{emp2.FirstnameTh} {emp2.LastnameTh}",
+                LastUpdatedUName = emp3.UserName ?? "",
+                UpdateName = emp3.Id == null
+                    ? ""
+                    : $"{emp3.SalutationTh}{emp3.FirstnameTh} {emp3.LastnameTh}",
+                SubOrgId = sr.OrganizationId,
+                SubOrgName = org != null ? org.NameTh : "",
+                MainOrgId = org2 != null ? org2.Id : null,
+                MainOrgName = org2 != null ? org2.NameTh : "",
+                ContactName = acc.Id == null
+                    ? ""
+                    : $"{acc.SalutationTh}{acc.FirstnameTh} {acc.LastnameTh}",
+
+                Gender = gen != null ? gen.NameTh : "",
+
+                Remark = sr.Remark
+            })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return rows.OrderBy(x => x.Code, StringComparer.Ordinal).ToList();
+    }
+
 
     /// <summary>Trims and upper-cases an id (ids are upper-case and the collation is case-sensitive); blank = null.</summary>
     private static string? NormalizeId(string? id) =>
