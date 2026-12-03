@@ -862,6 +862,8 @@ Content-Type: application/json
 # Reopen - an OPEN status (เปิดเรื่อง 60CD...) sent for a service whose DateClosed is set adds a
 # TblReOpenService row (Line = the service's last Line + 1, from 1), with reOpenComment (max 100), and
 # clears DateClosed. All in one transaction. Pending (isType PENDING) does not reopen.
+# Closed more than 60 min ago: only the roles System Admin / Supervisor / Super User (token role claim,
+# matched by TblRole.NameEn) may reopen; anyone else gets 403 and nothing is saved.
 PUT {{ContactTogetherApi_HostAddress}}/Services/UpdateService?id=427D66AA13734763AC1D99775554659B
 Authorization: Bearer {{token}}
 Content-Type: application/json

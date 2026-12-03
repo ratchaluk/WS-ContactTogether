@@ -1,4 +1,5 @@
 using System.Globalization;
+using ContactTogetherApi.Auth;
 using ContactTogetherApi.Data;
 using ContactTogetherApi.Dtos;
 using ContactTogetherApi.Helper;
@@ -38,6 +39,18 @@ public class ServicesController : ControllerBase
     /// เพดานจำนวนชั้นของ path ประเภทบริการ/หน่วยงาน ข้อมูลจริงลึกไม่เกิน 4 ชั้น ที่ตั้งเพดานไว้ก็เพื่อกันข้อมูลที่ชี้วนกันเอง
     /// </summary>
     private const int MaxPathDepth = 10;
+
+    /// <summary>
+    /// <see cref="UpdateService"/>: เรื่องที่ปิดไปไม่เกินเท่านี้ ใครก็เปิดซ้ำได้ เกินกว่านี้ต้องมีบทบาทใน
+    /// <see cref="LateReopenRoleNames"/>
+    /// </summary>
+    private static readonly TimeSpan ReopenFreeWindow = TimeSpan.FromMinutes(60);
+
+    /// <summary>
+    /// บทบาท (<c>TblRole.NameEn</c>, ตรงตัวอักษร) ที่เปิดเรื่องซ้ำได้หลังพ้น <see cref="ReopenFreeWindow"/>
+    /// เทียบด้วยชื่อเพราะ Id ต่างกันในแต่ละชุด DB เปลี่ยนชื่อบทบาทแล้วสิทธิ์นี้จะหายไป
+    /// </summary>
+    private static readonly string[] LateReopenRoleNames = ["System Admin", "Supervisor", "Super User"];
 
     private readonly ApplicationDbContext _db;
     private readonly ILogger<ServicesController> _logger;
@@ -773,11 +786,14 @@ public class ServicesController : ControllerBase
     /// ถ้าส่ง <c>StatusId</c> ที่ <c>IsType</c> เป็น <c>OPEN</c> ให้เรื่องที่ปิดไปแล้ว (<c>DateClosed</c> มีค่า)
     /// ถือเป็นการเปิดเรื่องซ้ำ: เพิ่มแถวใน <c>TblReOpenService</c> (<c>Line</c> ต่อจากแถวล่าสุดของเรื่องนั้น
     /// เริ่มที่ 1) และล้าง <c>DateClosed</c> ทั้งหมดอยู่ใน transaction เดียว
+    /// เรื่องที่ปิดไปเกิน 60 นาที (<see cref="ReopenFreeWindow"/>) เปิดซ้ำได้เฉพาะบทบาทใน
+    /// <see cref="LateReopenRoleNames"/> (ดูจาก claim <c>role</c> ของ token) คนอื่นได้ 403 และไม่มีอะไรถูกบันทึก
     /// </summary>
     [HttpPut("UpdateService")]
     [ProducesResponseType(typeof(ServiceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateService(
         [FromQuery] string? id,
@@ -863,6 +879,15 @@ public class ServicesController : ControllerBase
         var reopening = current.DateClosed is not null && updated.DateClosed is null;
         if (reopening)
         {
+            // Closed more than 60 minutes ago: only the privileged roles may reopen. Returning here
+            // disposes the transaction without a commit, so nothing is written.
+            if (now - current.DateClosed!.Value > ReopenFreeWindow && !await CanReopenLateAsync(cancellationToken))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new MessageResponse(
+                    StatusCodes.Status403Forbidden,
+                    "เรื่องนี้ปิดไปเกิน 60 นาทีแล้ว เฉพาะ System Admin, Supervisor หรือ Super User เท่านั้นที่เปิดเรื่องซ้ำได้"));
+            }
+
             var lastLine = await _db.TblReOpenServices
                 .Where(r => r.ServiceId == serviceId)
                 .MaxAsync(r => (int?)r.Line, cancellationToken);
@@ -924,6 +949,23 @@ public class ServicesController : ControllerBase
         var result = await ToResponses(_db.TblServices.AsNoTracking().Where(s => s.Id == serviceId))
             .FirstAsync(cancellationToken);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// บทบาทของผู้เรียก (claim <c>role</c> = <c>TblEmployee.RoleId</c> ตอน login) เป็นบทบาทที่เปิดใช้งานและอยู่ใน
+    /// <see cref="LateReopenRoleNames"/> หรือไม่ ไม่มี claim = ไม่ได้ เปลี่ยนบทบาทหลัง login มีผลเมื่อ login ใหม่
+    /// </summary>
+    private async Task<bool> CanReopenLateAsync(CancellationToken cancellationToken)
+    {
+        var roleId = User.FindFirst(AuthClaimTypes.Role)?.Value;
+        if (string.IsNullOrWhiteSpace(roleId))
+        {
+            return false;
+        }
+
+        return await _db.TblRoles
+            .AsNoTracking()
+            .AnyAsync(r => r.Id == roleId && r.IsEnable == "T" && LateReopenRoleNames.Contains(r.NameEn), cancellationToken);
     }
 
     /// <summary>
