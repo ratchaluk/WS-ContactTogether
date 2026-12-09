@@ -13,8 +13,8 @@ namespace ContactTogetherApi.Controllers;
 
 /// <summary>
 /// ข้อมูลที่จัดการในหน้าผู้ดูแลระบบ: หัวข้อกลุ่ม (<c>TblUserGroup</c> ไม่เกี่ยวกับสมาชิก) เพศ (<c>TblGender</c>)
-/// ช่องทาง (<c>TblChannel</c>) สถานะ (<c>TblStatus</c>) ระดับ (<c>TblLevel</c>)
-/// และประเภท (<c>TblCategory</c>)
+/// ช่องทาง (<c>TblChannel</c>) สถานะ (<c>TblStatus</c>) ระดับ (<c>TblLevel</c>) ประเภท (<c>TblCategory</c>)
+/// และหน่วยงาน (<c>TblOrganization</c>)
 /// ตัวเลือกของ drop-down อยู่ที่ <see cref="ListOfValuesController"/> ยังไม่ตรวจสิทธิ์ตามบทบาท ทุกคนที่ login เรียกได้
 /// </summary>
 [ApiController]
@@ -22,6 +22,11 @@ namespace ContactTogetherApi.Controllers;
 [Authorize]
 public class AdminController : ControllerBase
 {
+    private const int MaxPageSize = 100;
+
+    /// <summary>Binary Thai collation for name searches, as in <see cref="UserManagementController"/>.</summary>
+    private const string BinaryCollation = "Thai_100_BIN2";
+
     private readonly ApplicationDbContext _db;
     private readonly ILogger<AdminController> _logger;
 
@@ -1300,7 +1305,311 @@ public class AdminController : ControllerBase
         IsEnable = category.IsEnable,
     };
 
-    // Created/Updated of TblGender and TblChannel are text that the legacy application parses month first.
+    /// <summary>
+    /// คืนหน่วยงาน (<c>TblOrganization</c>) รวมที่ปิดใช้งาน แบ่งหน้า สำหรับตารางในหน้าจัดการหน่วยงาน
+    /// กรองด้วยชื่อ (<c>search</c>) กระทรวง (<c>refId</c>) และ <c>isEnable</c> ได้ เรียงเป็นกลุ่มตามชื่อกระทรวง
+    /// (กระทรวงก่อน แล้วกรมของมันตามชื่อ) แต่ละแถวมีชื่อกระทรวง (<c>refNameTh</c>) ในตัว
+    /// ต่างจาก <c>ListOfValues/GetOrganization</c> ที่ส่งเฉพาะที่เปิดใช้งาน ทั้งหมดในครั้งเดียว สำหรับ drop-down
+    /// </summary>
+    [HttpGet("GetOrganization")]
+    [ProducesResponseType(typeof(PagedEnvelope<AdminOrganizationListItemResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetOrganization(
+        [FromQuery] OrganizationListRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.PageNumber < 1)
+        {
+            ModelState.AddModelError(nameof(request.PageNumber), "PageNumber must be 1 or greater.");
+        }
+
+        if (request.PageSize is < 1 or > MaxPageSize)
+        {
+            ModelState.AddModelError(nameof(request.PageSize), $"PageSize must be between 1 and {MaxPageSize}.");
+        }
+
+        if (!TryParseIsEnable(request.IsEnable, out var enable) || !ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var organizations = _db.TblOrganizations.AsNoTracking();
+        if (enable is not null)
+        {
+            organizations = organizations.Where(o => o.IsEnable == enable);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.RefId))
+        {
+            var refId = request.RefId.Trim();
+            organizations = organizations.Where(o => o.RefId == refId);
+        }
+
+        // The Thai linguistic collation makes LIKE miss partly typed names, so compare in a binary collation,
+        // lower-cased on both sides because it is case-sensitive (as GetAllEmployee does).
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var search = request.Search.Trim().ToLowerInvariant();
+            organizations = organizations.Where(o =>
+                EF.Functions.Collate(o.NameTh.ToLower(), BinaryCollation).Contains(search)
+                || EF.Functions.Collate(o.NameEn!.ToLower(), BinaryCollation).Contains(search));
+        }
+
+        var total = await organizations.CountAsync(cancellationToken);
+
+        // long, because a huge PageNumber would overflow int into a negative OFFSET (a SQL error).
+        var skip = (long)(request.PageNumber - 1) * request.PageSize;
+        List<AdminOrganizationListItemResponse> data = [];
+        if (skip < total)
+        {
+            // Id is the key, so the join adds no rows. Names repeat across ministries (สำนักงานรัฐมนตรี),
+            // so the ids make the order total and a row cannot move between pages.
+            data = await (
+                from organization in organizations
+                join main in _db.TblOrganizations.AsNoTracking() on organization.RefId equals main.Id into mains
+                from main in mains.DefaultIfEmpty()
+                orderby main.NameTh,
+                    main.Id,
+                    organization.RefId == organization.Id ? 0 : 1,
+                    organization.NameTh,
+                    organization.Id
+                select new AdminOrganizationListItemResponse
+                {
+                    Id = organization.Id,
+                    RefId = organization.RefId,
+                    RefNameTh = main != null ? main.NameTh : null,
+                    NameTh = organization.NameTh,
+                    NameEn = organization.NameEn,
+                    Remark = organization.Remark,
+                    IsDefault = organization.IsDefault,
+                    IsEnable = organization.IsEnable,
+                })
+                .Skip((int)skip)
+                .Take(request.PageSize)
+                .ToListAsync(cancellationToken);
+        }
+
+        return Ok(new PagedEnvelope<AdminOrganizationListItemResponse>
+        {
+            Message = total == 0 ? "ไม่พบข้อมูล" : $"พบข้อมูล {total} รายการ",
+            Data = data,
+            Meta = new PagedMeta
+            {
+                Pagination = new PaginationMeta
+                {
+                    CurrentPage = request.PageNumber,
+                    PerPage = request.PageSize,
+                    Total = total,
+                    TotalPages = (int)Math.Ceiling(total / (double)request.PageSize),
+                },
+            },
+        });
+    }
+
+    /// <summary>
+    /// เพิ่มหน่วยงาน (<c>TblOrganization</c>) ที่เปิดใช้งาน ไม่ส่ง <c>refId</c> = หน่วยงานหลัก (กระทรวง)
+    /// ส่ง = หน่วยงานย่อย (กรม) ของหน่วยงานหลักนั้น ซึ่งต้องเปิดใช้งาน (มีได้ 2 ชั้น) ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
+    /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นในกลุ่มเดียวกันจะกลายเป็น <c>F</c>
+    /// </summary>
+    [HttpPost("AddOrganization")]
+    [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> AddOrganization(
+        [FromBody] CreateOrganizationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        // The lock also keeps a main organization from being disabled while a sub-organization is added to it.
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblOrganization", cancellationToken);
+
+        var refId = string.IsNullOrWhiteSpace(request.RefId) ? null : request.RefId.Trim();
+        if (refId is not null && !await _db.TblOrganizations.AsNoTracking().AnyAsync(
+                o => o.Id == refId && o.RefId == o.Id && o.IsEnable == "T", cancellationToken))
+        {
+            ModelState.AddModelError(nameof(request.RefId), $"No enabled main organization with id '{refId}'.");
+            return ValidationProblem(ModelState);
+        }
+
+        // Set here rather than by the key generator, because a main organization points at itself.
+        var id = GuidStringValueGenerator.NewId();
+        var now = LegacyNow();
+        var organization = new TblOrganization
+        {
+            Id = id,
+            RefId = refId ?? id,
+            NameTh = request.NameTh!.Trim(),
+            NameEn = NameEnOrTh(request.NameEn, request.NameTh),
+            Remark = string.IsNullOrWhiteSpace(request.Remark) ? null : request.Remark.Trim(),
+            IsDefault = request.IsDefault!,
+            IsEnable = "T",
+            Created = now,
+            CreatedBy = actingEmployeeId,
+            Updated = now,
+            UpdatedBy = actingEmployeeId,
+        };
+
+        _db.TblOrganizations.Add(organization);
+        await _db.SaveChangesAsync(cancellationToken);
+        if (organization.IsDefault == "T")
+        {
+            await ClearOtherDefaultOrganizationsAsync(organization, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, ToOrganizationResponse(organization));
+    }
+
+    /// <summary>
+    /// แก้ชื่อ <c>remark</c> ค่าเริ่มต้น และสถานะเปิด/ปิดของหน่วยงาน ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
+    /// ไม่ส่ง <c>remark</c> = คงเดิม ย้ายไปหน่วยงานหลักอื่นไม่ได้ (แก้ <c>refId</c> ไม่ได้)
+    /// เงื่อนไขการปิดและเปิดกลับดู <see cref="ChangeOrganizationAsync"/> (409)
+    /// </summary>
+    [HttpPut("UpdateOrganization")]
+    [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> UpdateOrganization(
+        [FromQuery, Required] string? id,
+        [FromBody] UpdateOrganizationRequest request,
+        CancellationToken cancellationToken) =>
+        ChangeOrganizationAsync(
+            id!,
+            organization =>
+            {
+                organization.NameTh = request.NameTh!.Trim();
+                organization.NameEn = NameEnOrTh(request.NameEn, request.NameTh);
+                organization.IsDefault = request.IsDefault!;
+                organization.IsEnable = request.IsEnable!;
+
+                // Null keeps it, so that a client that does not show the field cannot erase it.
+                if (request.Remark is not null)
+                {
+                    organization.Remark = string.IsNullOrWhiteSpace(request.Remark) ? null : request.Remark.Trim();
+                }
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// ลบหน่วยงานโดยปิดใช้งาน (<c>IsEnable = F</c>) แถวยังอยู่ เรื่องและพนักงานที่อ้างหน่วยงานนี้ไม่เปลี่ยน
+    /// เปิดกลับด้วย <c>UpdateOrganization</c> ปิดหน่วยงานหลักที่ยังมีหน่วยงานย่อยเปิดใช้งานอยู่ไม่ได้ (409)
+    /// ระบบเดิมปิดหน่วยงานย่อยให้ทั้งกิ่ง ที่นี่ไม่ทำ เหมือนประเภทและสถานะ
+    /// </summary>
+    [HttpDelete("DeleteOrganization")]
+    [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> DeleteOrganization([FromQuery, Required] string? id, CancellationToken cancellationToken) =>
+        ChangeOrganizationAsync(id!, organization => organization.IsEnable = "F", cancellationToken);
+
+    private async Task<IActionResult> ChangeOrganizationAsync(
+        string id,
+        Action<TblOrganization> change,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblOrganization", cancellationToken);
+
+        var organization = await _db.TblOrganizations.FirstOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (organization is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลหน่วยงาน"));
+        }
+
+        var wasEnabled = organization.IsEnable == "T";
+        var wasDefault = organization.IsDefault == "T";
+        change(organization);
+
+        var conflict = (wasEnabled, organization.IsEnable) switch
+        {
+            (true, "F") => await FindDisableConflictAsync(organization, cancellationToken),
+            (false, "T") => await FindEnableConflictAsync(organization, cancellationToken),
+            _ => null,
+        };
+        if (conflict is not null)
+        {
+            return Conflict(new MessageResponse(StatusCodes.Status409Conflict, conflict));
+        }
+
+        // Saving values that did not change keeps the row's Updated.
+        if (_db.Entry(organization).State == EntityState.Modified)
+        {
+            organization.Updated = LegacyNow();
+            organization.UpdatedBy = actingEmployeeId;
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // Only when it becomes the default, so that saving a row that is already T leaves the others alone.
+            if (!wasDefault && organization.IsDefault == "T")
+            {
+                await ClearOtherDefaultOrganizationsAsync(organization, cancellationToken);
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return Ok(ToOrganizationResponse(organization));
+    }
+
+    // A main organization only: a sub-organization has no children, since there are two levels.
+    private async Task<string?> FindDisableConflictAsync(TblOrganization organization, CancellationToken cancellationToken) =>
+        await _db.TblOrganizations.AsNoTracking().AnyAsync(
+            o => o.RefId == organization.Id && o.Id != organization.Id && o.IsEnable == "T", cancellationToken)
+            ? "ปิดใช้งานไม่ได้ เพราะยังมีหน่วยงานย่อยที่เปิดใช้งานอยู่"
+            : null;
+
+    // An enabled sub-organization whose main organization is disabled would show up as a main one in the drop-downs.
+    private async Task<string?> FindEnableConflictAsync(TblOrganization organization, CancellationToken cancellationToken) =>
+        organization.RefId == organization.Id || await _db.TblOrganizations.AsNoTracking().AnyAsync(
+            o => o.Id == organization.RefId && o.IsEnable == "T", cancellationToken)
+            ? null
+            : "เปิดใช้งานไม่ได้ เพราะหน่วยงานหลักปิดใช้งานอยู่";
+
+    /// <summary>
+    /// ค่าเริ่มต้นมีได้ตัวเดียวต่อกลุ่ม: หน่วยงานหลักทั้งหมด หรือหน่วยงานย่อยของหน่วยงานหลักเดียวกัน
+    /// รวมตัวที่ปิดใช้งาน ไม่แก้ <c>Updated</c> ของแถวอื่นตามระบบเดิม
+    /// </summary>
+    private Task ClearOtherDefaultOrganizationsAsync(TblOrganization organization, CancellationToken cancellationToken)
+    {
+        var siblings = organization.RefId == organization.Id
+            ? _db.TblOrganizations.Where(o => o.RefId == o.Id)
+            : _db.TblOrganizations.Where(o => o.RefId == organization.RefId && o.RefId != o.Id);
+
+        return siblings
+            .Where(o => o.Id != organization.Id && o.IsDefault == "T")
+            .ExecuteUpdateAsync(set => set.SetProperty(o => o.IsDefault, "F"), cancellationToken);
+    }
+
+    private static AdminOrganizationResponse ToOrganizationResponse(TblOrganization organization) => new()
+    {
+        Id = organization.Id,
+        RefId = organization.RefId,
+        NameTh = organization.NameTh,
+        NameEn = organization.NameEn,
+        Remark = organization.Remark,
+        IsDefault = organization.IsDefault,
+        IsEnable = organization.IsEnable,
+    };
+
+    // Created/Updated of TblGender, TblChannel and TblOrganization are text that the legacy application parses
+    // month first.
     private static string LegacyNow() =>
         DateTime.Now.ToString(UserManagementController.LegacyDateFormat, CultureInfo.InvariantCulture);
 

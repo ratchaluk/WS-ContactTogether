@@ -398,6 +398,53 @@ Authorization: Bearer {{token}}
 
 ###
 
+# Organization management for the admin page, see docs/Organization.md. Paged (PagedEnvelope), disabled rows
+# included, grouped by ministry. Optional: search (part of the name), refId (a ministry and its departments),
+# isEnable=T/F, pageNumber (from 1), pageSize (1-100, default 20). The drop-downs keep using /ListOfValues/GetOrganization.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetOrganization?search=กรม&pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+# Add an organization - without refId it is a main organization (กระทรวง); otherwise a sub-organization (กรม)
+# under an enabled main one (two levels). The refId below is กระทรวงการต่างประเทศ.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddOrganization
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "refId": "00D1DA8C956043D5AD9B38299566A7F0",
+  "nameTh": "ทดสอบ API",
+  "nameEn": null,
+  "remark": null,
+  "isDefault": "F"
+}
+
+###
+
+# Update an organization - nameTh, isDefault and isEnable are required; remark left out or null is kept, "" clears it.
+# refId cannot change. 409 when disabling a main organization with enabled sub-organizations, or enabling a
+# sub-organization whose main organization is disabled.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateOrganization?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": null,
+  "isDefault": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete an organization - disables it, the row is kept, even when services or employees use it.
+# 409 for a main organization with enabled sub-organizations.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteOrganization?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
 # Account detail types - fixed list (no table) as [{ id, nameTh }]: MOBILE, HOME, OFFICE, FAX, MAIL.
 # Send id back as detailType when adding an account.
 GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetAccountDetailType

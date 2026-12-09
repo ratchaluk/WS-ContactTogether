@@ -116,7 +116,8 @@ const { ministries, departmentsOf } = splitOrganizations(organizations);
 </select>
 ```
 
-รายการนี้แทบไม่เปลี่ยน โหลดครั้งเดียวต่อ session แล้วเก็บไว้ได้
+รายการนี้แทบไม่เปลี่ยน โหลดครั้งเดียวต่อ session แล้วเก็บไว้ได้ แต่ตั้งแต่ 8 ธ.ค. 2026 ผู้ดูแลเพิ่ม/แก้/ลบหน่วยงานได้ที่หน้า admin
+([Organization.md](Organization.md)) หลังบันทึกที่หน้านั้นให้โหลดรายการนี้ใหม่
 
 ---
 

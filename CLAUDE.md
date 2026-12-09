@@ -216,7 +216,10 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   needs, cannot be disabled). `…Level` manage `TblLevel` (one default per `LevelType`, which never changes).
   `…ServiceType` manage `TblCategory` (all three `CategoryType` trees; depth is capped for `CONTACT` and
   `ACTIVITY`; `ServicesController.InitialOperationCategoryId` cannot be disabled; reports 05/06 and the frontend
-  match some category names, see [docs/ServiceType.md](docs/ServiceType.md)). Their `GetXxx` include disabled rows, unlike the drop-down
+  match some category names, see [docs/ServiceType.md](docs/ServiceType.md)). `…Organization` manage `TblOrganization`
+  (two levels, กระทรวง → กรม; `RefId` never changes; a main organization with enabled sub-organizations cannot be
+  disabled; its `GetOrganization` is the only paged one, a `PagedEnvelope` with `search`/`refId` filters;
+  [docs/Organization.md](docs/Organization.md)). Their `GetXxx` include disabled rows, unlike the drop-down
   lists of `ListOfValuesController`. Employees stay in `UserManagementController`.
 - `WeatherForecastController` + [WeatherForecast.cs](WeatherForecast.cs)
   are leftover template code and can be deleted.
