@@ -21,11 +21,11 @@ public partial class TblBroadcast
 
     public DateTime? DateExpire { get; set; }
 
-    public string BroadcastType { get; set; } = null!;
+    public string? BroadcastType { get; set; }
 
     public string? HaveGroup { get; set; }
 
-    public string Remark { get; set; } = null!;
+    public string? Remark { get; set; }
 
     public string IsEnable { get; set; } = null!;
 
