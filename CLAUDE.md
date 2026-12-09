@@ -125,7 +125,8 @@ these with free-form Thai messages.
   `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form;
   `GetRegionByPhoneNo` maps a phone number to its `TblRegion`; `GetCategory` lists every enabled `TblCategory` of all
   three `CategoryType` sets, flat, and the client filters; `GetServiceType` is its old name, an `[Obsolete]` alias kept
-  until the frontend has moved, then to be deleted;
+  until the frontend has moved, then to be deleted; `GetBroadcast` returns the caller's broadcasts of today, by
+  `TblEmployeeGroup` membership;
   read-only, so master-data writes belong in `AdminController`).
   These set the house style: namespaced DTOs in `Dtos/`, `[ProducesResponseType]`, a
   `CancellationToken`, `AsNoTracking()` for reads, `ValidationProblem(ModelState)` for bad input,
@@ -219,7 +220,10 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   match some category names, see [docs/ServiceType.md](docs/ServiceType.md)). `…Organization` manage `TblOrganization`
   (two levels, กระทรวง → กรม; `RefId` never changes; a main organization with enabled sub-organizations cannot be
   disabled; its `GetOrganization` is the only paged one, a `PagedEnvelope` with `search`/`refId` filters;
-  [docs/Organization.md](docs/Organization.md)). Their `GetXxx` include disabled rows, unlike the drop-down
+  [docs/Organization.md](docs/Organization.md)). `…Broadcast` manage `TblBroadcast` and its `TblBroadcastGroup` rows
+  (the top bar's announcements; descriptions are unsanitized HTML, so the frontend sanitizes them; `Seq` of the enabled
+  ones is renumbered 1..n on every write, as the legacy page did; no groups = everyone; dates are date-only and
+  `DateExpire` is the last day shown; [docs/Broadcast.md](docs/Broadcast.md)). Their `GetXxx` include disabled rows, unlike the drop-down
   lists of `ListOfValuesController`. Employees stay in `UserManagementController`.
 - `WeatherForecastController` + [WeatherForecast.cs](WeatherForecast.cs)
   are leftover template code and can be deleted.

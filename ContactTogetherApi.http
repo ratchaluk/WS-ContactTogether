@@ -445,6 +445,64 @@ Authorization: Bearer {{token}}
 
 ###
 
+# Broadcast management - every broadcast (TblBroadcast) with its groups, disabled ones included: the enabled ones
+# by seq, then the disabled ones, latest change first. isEnable=T/F filters. Descriptions are HTML. Not paged.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetBroadcast
+Authorization: Bearer {{token}}
+
+###
+
+# Add a broadcast - enabled. seq left out (or larger than the count) puts it last, otherwise the others move down.
+# groupIds left out or [] = everyone; otherwise GroupIds as GET /ListOfValues/GetEmployeeGroup lists them.
+# Dates are yyyy-MM-dd, dateExpire is the last day shown (null = no end). titleEn/descriptionEn default to Thai.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddBroadcast
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "seq": 1,
+  "titleTh": "ทดสอบประกาศ",
+  "titleEn": null,
+  "descriptionTh": "<p>ทดสอบ <strong>ระบบ</strong></p>",
+  "descriptionEn": null,
+  "dateStart": "2026-12-09",
+  "dateExpire": "2026-12-31",
+  "remark": null,
+  "groupIds": []
+}
+
+###
+
+# Update a broadcast - replaces every field; isEnable is required. Left out or null keeps: seq (its place),
+# groupIds, broadcastType and remark ("" clears those two). isEnable F leaves the order like DeleteBroadcast.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateBroadcast?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "titleTh": "ทดสอบประกาศ",
+  "descriptionTh": "<p>ทดสอบ</p>",
+  "dateStart": "2026-12-09",
+  "dateExpire": "2026-12-31",
+  "isEnable": "T",
+  "groupIds": ["21"]
+}
+
+###
+
+# Delete a broadcast - disables it (the row and its groups are kept); the enabled ones after it move up.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteBroadcast?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# The caller's broadcasts for the top bar - enabled, today between dateStart and dateExpire (both included), and
+# either for everyone or for a group the caller is in. By seq. isNew = the first 4 days. [] when there is none.
+GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetBroadcast
+Authorization: Bearer {{token}}
+
+###
+
 # Account detail types - fixed list (no table) as [{ id, nameTh }]: MOBILE, HOME, OFFICE, FAX, MAIL.
 # Send id back as detailType when adding an account.
 GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetAccountDetailType

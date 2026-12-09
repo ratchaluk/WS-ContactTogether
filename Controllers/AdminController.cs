@@ -14,7 +14,7 @@ namespace ContactTogetherApi.Controllers;
 /// <summary>
 /// ข้อมูลที่จัดการในหน้าผู้ดูแลระบบ: หัวข้อกลุ่ม (<c>TblUserGroup</c> ไม่เกี่ยวกับสมาชิก) เพศ (<c>TblGender</c>)
 /// ช่องทาง (<c>TblChannel</c>) สถานะ (<c>TblStatus</c>) ระดับ (<c>TblLevel</c>) ประเภท (<c>TblCategory</c>)
-/// และหน่วยงาน (<c>TblOrganization</c>)
+/// หน่วยงาน (<c>TblOrganization</c>) และประกาศ (<c>TblBroadcast</c> + กลุ่มที่เห็น <c>TblBroadcastGroup</c>)
 /// ตัวเลือกของ drop-down อยู่ที่ <see cref="ListOfValuesController"/> ยังไม่ตรวจสิทธิ์ตามบทบาท ทุกคนที่ login เรียกได้
 /// </summary>
 [ApiController]
@@ -1607,6 +1607,410 @@ public class AdminController : ControllerBase
         IsDefault = organization.IsDefault,
         IsEnable = organization.IsEnable,
     };
+
+    /// <summary>
+    /// คืนประกาศ (<c>TblBroadcast</c>) ทุกแถวรวมที่ปิดใช้งาน พร้อมกลุ่มที่เห็น สำหรับหน้าจัดการประกาศ
+    /// ตัวที่เปิดใช้งานขึ้นก่อนตามลำดับ (<c>seq</c>) ตามด้วยตัวที่ปิดแล้ว แก้ล่าสุดก่อน ส่ง <paramref name="isEnable"/>
+    /// เพื่อกรอง ประกาศที่ผู้ใช้ควรเห็นตอนนี้อยู่ที่ <c>ListOfValues/GetBroadcast</c>
+    /// </summary>
+    [HttpGet("GetBroadcast")]
+    [ProducesResponseType(typeof(IEnumerable<AdminBroadcastResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetBroadcast([FromQuery] string? isEnable, CancellationToken cancellationToken)
+    {
+        if (!TryParseIsEnable(isEnable, out var enable))
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var query = _db.TblBroadcasts.AsNoTracking();
+        if (enable is not null)
+        {
+            query = query.Where(b => b.IsEnable == enable);
+        }
+
+        // A few dozen rows, so they are ordered here, where the two halves can sort differently.
+        var broadcasts = await query.ToListAsync(cancellationToken);
+        var ordered = broadcasts
+            .Where(b => b.IsEnable == "T")
+            .OrderBy(b => b.Seq ?? int.MaxValue)
+            .ThenBy(b => b.Created)
+            .Concat(broadcasts.Where(b => b.IsEnable != "T").OrderByDescending(b => b.Updated))
+            .ToList();
+
+        var groups = await LoadBroadcastGroupsAsync(ordered.Select(b => b.Id).ToList(), cancellationToken);
+
+        return Ok(ordered.Select(b => ToBroadcastResponse(b, groups[b.Id])));
+    }
+
+    /// <summary>
+    /// เพิ่มประกาศที่เปิดใช้งาน ไม่ส่ง <c>seq</c> = ต่อท้าย ส่ง = แทรกที่ลำดับนั้น ตัวอื่นเลื่อนลง
+    /// ไม่ส่ง <c>groupIds</c> หรือส่งว่าง = ทุกคนเห็น ไม่ส่ง <c>titleEn</c>/<c>descriptionEn</c> = ใช้ภาษาไทย
+    /// </summary>
+    [HttpPost("AddBroadcast")]
+    [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> AddBroadcast(
+        [FromBody] CreateBroadcastRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        ValidateBroadcastDates(request.DateStart, request.DateExpire);
+        var groupIds = ParseBroadcastGroupIds(request.GroupIds) ?? [];
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        // The lock keeps two requests from numbering the order at the same time.
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblBroadcast", cancellationToken);
+
+        await ValidateAddedBroadcastGroupsAsync(groupIds, cancellationToken);
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var now = DateTime.Now;
+        var broadcast = new TblBroadcast
+        {
+            Id = GuidStringValueGenerator.NewId(),
+            TitleTh = request.TitleTh!.Trim(),
+            TitleEn = NameEnOrTh(request.TitleEn, request.TitleTh),
+            DescriptionTh = request.DescriptionTh!.Trim(),
+            DescriptionEn = NameEnOrTh(request.DescriptionEn, request.DescriptionTh),
+            DateStart = request.DateStart!.Value.ToDateTime(TimeOnly.MinValue),
+            DateExpire = request.DateExpire?.ToDateTime(TimeOnly.MinValue),
+            BroadcastType = EmptyToNull(request.BroadcastType),
+            Remark = EmptyToNull(request.Remark),
+            HaveGroup = groupIds.Count > 0 ? "T" : "F",
+            IsEnable = "T",
+            Created = now,
+            CreatedBy = actingEmployeeId,
+            Updated = now,
+            UpdatedBy = actingEmployeeId,
+        };
+        foreach (var groupId in groupIds)
+        {
+            broadcast.TblBroadcastGroups.Add(NewBroadcastGroup(groupId, actingEmployeeId, now));
+        }
+
+        await NumberBroadcastsAsync(broadcast, request.Seq, keepPlace: false, cancellationToken);
+        _db.TblBroadcasts.Add(broadcast);
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var groups = await LoadBroadcastGroupsAsync([broadcast.Id], cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, ToBroadcastResponse(broadcast, groups[broadcast.Id]));
+    }
+
+    /// <summary>
+    /// แก้ประกาศทั้งแถว ไม่ส่ง <c>seq</c> = ลำดับเดิม ไม่ส่ง <c>groupIds</c> = กลุ่มเดิม ส่ง <c>[]</c> = ทุกคนเห็น
+    /// ไม่ส่ง <c>broadcastType</c>/<c>remark</c> = คงเดิม <c>isEnable = F</c> = ออกจากลำดับเหมือน <c>DeleteBroadcast</c>
+    /// </summary>
+    [HttpPut("UpdateBroadcast")]
+    [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateBroadcast(
+        [FromQuery, Required] string? id,
+        [FromBody] UpdateBroadcastRequest request,
+        CancellationToken cancellationToken)
+    {
+        ValidateBroadcastDates(request.DateStart, request.DateExpire);
+        var groupIds = ParseBroadcastGroupIds(request.GroupIds);
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        return await ChangeBroadcastAsync(
+            id!,
+            broadcast =>
+            {
+                broadcast.TitleTh = request.TitleTh!.Trim();
+                broadcast.TitleEn = NameEnOrTh(request.TitleEn, request.TitleTh);
+                broadcast.DescriptionTh = request.DescriptionTh!.Trim();
+                broadcast.DescriptionEn = NameEnOrTh(request.DescriptionEn, request.DescriptionTh);
+                broadcast.DateStart = request.DateStart!.Value.ToDateTime(TimeOnly.MinValue);
+                broadcast.DateExpire = request.DateExpire?.ToDateTime(TimeOnly.MinValue);
+                broadcast.IsEnable = request.IsEnable!;
+
+                // Null keeps them, so that a client that does not show the fields cannot erase them.
+                if (request.BroadcastType is not null)
+                {
+                    broadcast.BroadcastType = EmptyToNull(request.BroadcastType);
+                }
+
+                if (request.Remark is not null)
+                {
+                    broadcast.Remark = EmptyToNull(request.Remark);
+                }
+            },
+            request.Seq,
+            groupIds,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// ลบประกาศโดยปิดใช้งาน (<c>IsEnable = F</c>) เหมือนระบบเดิม ประกาศออกจากลำดับ ตัวที่อยู่ถัดไปเลื่อนขึ้น
+    /// กลุ่มที่กำหนดไว้ยังอยู่ เปิดกลับด้วย <c>UpdateBroadcast</c>
+    /// </summary>
+    [HttpDelete("DeleteBroadcast")]
+    [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteBroadcast([FromQuery, Required] string? id, CancellationToken cancellationToken) =>
+        ChangeBroadcastAsync(id!, broadcast => broadcast.IsEnable = "F", null, null, cancellationToken);
+
+    private async Task<IActionResult> ChangeBroadcastAsync(
+        string id,
+        Action<TblBroadcast> change,
+        int? seq,
+        List<int>? groupIds,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblBroadcast", cancellationToken);
+
+        var broadcast = await _db.TblBroadcasts
+            .Include(b => b.TblBroadcastGroups)
+            .FirstOrDefaultAsync(b => b.Id == id, cancellationToken);
+        if (broadcast is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลประกาศ"));
+        }
+
+        var now = DateTime.Now;
+        var wasEnabled = broadcast.IsEnable == "T";
+        change(broadcast);
+
+        var groupsChanged = false;
+        if (groupIds is not null)
+        {
+            // Groups it already has may be kept even if they have been disabled since.
+            var current = broadcast.TblBroadcastGroups.Where(g => g.IsEnable == "T").Select(g => g.GroupId);
+            await ValidateAddedBroadcastGroupsAsync(groupIds.Except(current).ToList(), cancellationToken);
+            if (!ModelState.IsValid)
+            {
+                return ValidationProblem(ModelState);
+            }
+
+            groupsChanged = ReplaceBroadcastGroups(broadcast, groupIds, actingEmployeeId, now);
+        }
+
+        await NumberBroadcastsAsync(broadcast, seq, keepPlace: wasEnabled, cancellationToken);
+
+        // Saving values that did not change keeps the row's Updated. The others' new numbers are saved either way.
+        if (groupsChanged || _db.Entry(broadcast).State == EntityState.Modified)
+        {
+            broadcast.Updated = now;
+            broadcast.UpdatedBy = actingEmployeeId;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var groups = await LoadBroadcastGroupsAsync([broadcast.Id], cancellationToken);
+        return Ok(ToBroadcastResponse(broadcast, groups[broadcast.Id]));
+    }
+
+    /// <summary>
+    /// Numbers the enabled broadcasts 1, 2, 3, … in their current order, with <paramref name="broadcast"/> at
+    /// <paramref name="seq"/> when it is enabled. Without <paramref name="seq"/> it keeps its place when
+    /// <paramref name="keepPlace"/>, otherwise it goes last. The legacy page did the same, so the numbers in the
+    /// drop-down stay 1 to n. Only <c>Seq</c> changes on the other rows, not their <c>Updated</c>.
+    /// </summary>
+    private async Task NumberBroadcastsAsync(
+        TblBroadcast broadcast,
+        int? seq,
+        bool keepPlace,
+        CancellationToken cancellationToken)
+    {
+        var others = await _db.TblBroadcasts
+            .Where(b => b.IsEnable == "T" && b.Id != broadcast.Id)
+            .ToListAsync(cancellationToken);
+        var order = others.OrderBy(b => b.Seq ?? int.MaxValue).ThenBy(b => b.Created).ToList();
+
+        if (broadcast.IsEnable == "T")
+        {
+            var place = (broadcast.Seq ?? int.MaxValue, broadcast.Created);
+            var index = seq is not null ? seq.Value - 1
+                : keepPlace ? order.Count(b => (b.Seq ?? int.MaxValue, b.Created).CompareTo(place) < 0)
+                : order.Count;
+            order.Insert(Math.Clamp(index, 0, order.Count), broadcast);
+        }
+
+        for (var i = 0; i < order.Count; i++)
+        {
+            if (order[i].Seq != i + 1)
+            {
+                order[i].Seq = i + 1;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Makes the broadcast's enabled groups exactly <paramref name="groupIds"/>. Rows no longer wanted are deleted,
+    /// as the legacy page did; nothing reads disabled rows. Returns whether anything changed.
+    /// </summary>
+    private bool ReplaceBroadcastGroups(TblBroadcast broadcast, List<int> groupIds, string actingEmployeeId, DateTime now)
+    {
+        var kept = new HashSet<int>();
+        var changed = false;
+        foreach (var row in broadcast.TblBroadcastGroups.ToList())
+        {
+            if (row.IsEnable == "T" && groupIds.Contains(row.GroupId) && kept.Add(row.GroupId))
+            {
+                continue;
+            }
+
+            _db.TblBroadcastGroups.Remove(row);
+            broadcast.TblBroadcastGroups.Remove(row);
+            changed = true;
+        }
+
+        foreach (var groupId in groupIds.Where(g => !kept.Contains(g)))
+        {
+            broadcast.TblBroadcastGroups.Add(NewBroadcastGroup(groupId, actingEmployeeId, now));
+            changed = true;
+        }
+
+        broadcast.HaveGroup = groupIds.Count > 0 ? "T" : "F";
+        return changed;
+    }
+
+    private static TblBroadcastGroup NewBroadcastGroup(int groupId, string actingEmployeeId, DateTime now) => new()
+    {
+        Id = GuidStringValueGenerator.NewId(),
+        GroupId = groupId,
+        IsEnable = "T",
+        Created = now,
+        CreatedBy = actingEmployeeId,
+        Updated = now,
+        UpdatedBy = actingEmployeeId,
+    };
+
+    /// <summary>The broadcasts' enabled groups with their names, by broadcast id, sorted by name.</summary>
+    private async Task<ILookup<string, BroadcastGroupItemResponse>> LoadBroadcastGroupsAsync(
+        List<string> broadcastIds,
+        CancellationToken cancellationToken)
+    {
+        var rows = await (
+            from bg in _db.TblBroadcastGroups.AsNoTracking()
+            join g in _db.TblUserGroups.AsNoTracking() on bg.GroupId equals g.GroupId into userGroups
+            from g in userGroups.DefaultIfEmpty()
+            where broadcastIds.Contains(bg.BroadcastId) && bg.IsEnable == "T"
+            orderby g.GroupName, bg.GroupId
+            select new { bg.BroadcastId, bg.GroupId, Name = g.GroupName, Enable = g.Enable })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .DistinctBy(r => (r.BroadcastId, r.GroupId))
+            .ToLookup(r => r.BroadcastId, r => new BroadcastGroupItemResponse
+            {
+                Id = r.GroupId.ToString(CultureInfo.InvariantCulture),
+                Name = r.Name ?? string.Empty,
+                IsEnable = r.Enable ?? "F",
+            });
+    }
+
+    private void ValidateBroadcastDates(DateOnly? dateStart, DateOnly? dateExpire)
+    {
+        if (dateStart is not null && dateExpire is not null && dateExpire < dateStart)
+        {
+            ModelState.AddModelError(nameof(CreateBroadcastRequest.DateExpire), "dateExpire must not be before dateStart.");
+        }
+    }
+
+    /// <summary>
+    /// The distinct group ids, or null when the caller sent no list. An id that is not a number is reported in
+    /// <see cref="ControllerBase.ModelState"/>.
+    /// </summary>
+    private List<int>? ParseBroadcastGroupIds(List<string?>? groupIds)
+    {
+        if (groupIds is null)
+        {
+            return null;
+        }
+
+        var result = new List<int>();
+        foreach (var groupId in groupIds)
+        {
+            if (int.TryParse(groupId?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                result.Add(id);
+            }
+            else
+            {
+                ModelState.AddModelError(nameof(CreateBroadcastRequest.GroupIds), $"'{groupId}' is not a group id.");
+            }
+        }
+
+        return result.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// A group can be added when <c>GET /ListOfValues/GetEmployeeGroup</c> lists it (enabled, under an enabled main
+    /// group), the groups employees are put in.
+    /// </summary>
+    private async Task ValidateAddedBroadcastGroupsAsync(List<int> groupIds, CancellationToken cancellationToken)
+    {
+        if (groupIds.Count == 0)
+        {
+            return;
+        }
+
+        var selectable = await (
+            from g in _db.TblUserGroups.AsNoTracking()
+            join parent in _db.TblUserGroups.AsNoTracking() on g.RefGroupId equals parent.GroupId
+            where groupIds.Contains(g.GroupId)
+                && g.Enable == "T" && parent.Enable == "T" && parent.RefGroupId == parent.GroupId
+            select g.GroupId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in groupIds.Except(selectable))
+        {
+            ModelState.AddModelError(nameof(CreateBroadcastRequest.GroupIds), $"No enabled group with id '{id}'.");
+        }
+    }
+
+    private static AdminBroadcastResponse ToBroadcastResponse(
+        TblBroadcast broadcast,
+        IEnumerable<BroadcastGroupItemResponse> groups) => new()
+    {
+        Id = broadcast.Id,
+        Seq = broadcast.Seq,
+        TitleTh = broadcast.TitleTh,
+        TitleEn = broadcast.TitleEn,
+        DescriptionTh = broadcast.DescriptionTh,
+        DescriptionEn = broadcast.DescriptionEn,
+        DateStart = DateOnly.FromDateTime(broadcast.DateStart),
+        DateExpire = broadcast.DateExpire is { } expire ? DateOnly.FromDateTime(expire) : null,
+        BroadcastType = broadcast.BroadcastType,
+        Remark = broadcast.Remark,
+        IsEnable = broadcast.IsEnable,
+        Groups = groups.ToList(),
+        Updated = broadcast.Updated,
+    };
+
+    private static string? EmptyToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     // Created/Updated of TblGender, TblChannel and TblOrganization are text that the legacy application parses
     // month first.
