@@ -1006,7 +1006,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// คืนประเภท (<c>TblCategory</c>) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการเรียบเรียงตามชุดแล้วตามชื่อ สำหรับหน้าจัดการประเภท
     /// กรองด้วย <paramref name="categoryType"/> (<c>SERVICE</c>/<c>CONTACT</c>/<c>ACTIVITY</c>) และ
-    /// <paramref name="isEnable"/> (<c>T</c>/<c>F</c>) ต่างจาก <c>ListOfValues/GetServiceType</c>
+    /// <paramref name="isEnable"/> (<c>T</c>/<c>F</c>) ต่างจาก <c>ListOfValues/GetCategory</c>
     /// ที่ส่งเฉพาะประเภทที่เปิดใช้งาน
     /// </summary>
     [HttpGet("GetServiceType")]

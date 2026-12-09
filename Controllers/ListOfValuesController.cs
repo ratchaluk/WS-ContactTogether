@@ -51,18 +51,22 @@ public class ListOfValuesController : ControllerBase
         return Ok(channels);
     }
 
-    /// <summary>คืนรายการประเภทบริการ (<c>TblCategory</c>) ที่เปิดใช้งาน</summary>
-    [HttpGet("GetServiceType")]
+    /// <summary>
+    /// คืนประเภท (<c>TblCategory</c>) ที่เปิดใช้งานทุกชุดปนกัน (<c>SERVICE</c> ประเภทบริการ, <c>CONTACT</c>
+    /// ประเภทการรับสาย, <c>ACTIVITY</c> ประเภทการดำเนินการ) เป็นรายการแบนเรียงตามชื่อ ต่อเป็นต้นไม้ด้วย <c>refId</c>
+    /// ฝั่ง client กรอง <c>categoryType</c> เอง
+    /// </summary>
+    [HttpGet("GetCategory")]
     [Authorize]
-    [ProducesResponseType(typeof(IEnumerable<ServiceTypeResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IEnumerable<CategoryResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GetServiceType(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetCategory(CancellationToken cancellationToken)
     {
-        var serviceTypes = await _db.TblCategories
+        var categories = await _db.TblCategories
             .AsNoTracking()
             .Where(c => c.IsEnable == "T")
             .OrderBy(c => c.NameTh)
-            .Select(c => new ServiceTypeResponse
+            .Select(c => new CategoryResponse
             {
                 Id = c.Id,
                 RefId = c.RefId,
@@ -72,8 +76,19 @@ public class ListOfValuesController : ControllerBase
             })
             .ToListAsync(cancellationToken);
 
-        return Ok(serviceTypes);
+        return Ok(categories);
     }
+
+    /// <summary>
+    /// ชื่อเดิมของ <see cref="GetCategory"/> (ผลเหมือนกันทุกอย่าง) เก็บไว้ให้ frontend ที่ยังเรียกชื่อนี้ใช้ได้
+    /// จนกว่าจะย้ายไป <c>GetCategory</c> ครบ แล้วลบ action นี้ทิ้ง
+    /// </summary>
+    [Obsolete("Use GET /ListOfValues/GetCategory.")]
+    [HttpGet("GetServiceType")]
+    [Authorize]
+    [ProducesResponseType(typeof(IEnumerable<CategoryResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public Task<IActionResult> GetServiceType(CancellationToken cancellationToken) => GetCategory(cancellationToken);
 
     /// <summary>
     /// คืนหัวข้อเรื่อง (<c>TblServiceTitles</c>) ที่เปิดใช้งาน สำหรับ drop-down หัวข้อเรื่อง

@@ -123,7 +123,9 @@ these with free-form Thai messages.
   and replaces the groups only when `groupIds` is sent, because null means keep), `AccountController` (`POST accounts`,
   `GET by-phone`), and `ListOfValuesController` (`GET channels`, lookup lists for UI drop-downs;
   `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form;
-  `GetRegionByPhoneNo` maps a phone number to its `TblRegion`;
+  `GetRegionByPhoneNo` maps a phone number to its `TblRegion`; `GetCategory` lists every enabled `TblCategory` of all
+  three `CategoryType` sets, flat, and the client filters; `GetServiceType` is its old name, an `[Obsolete]` alias kept
+  until the frontend has moved, then to be deleted;
   read-only, so master-data writes belong in `AdminController`).
   These set the house style: namespaced DTOs in `Dtos/`, `[ProducesResponseType]`, a
   `CancellationToken`, `AsNoTracking()` for reads, `ValidationProblem(ModelState)` for bad input,
