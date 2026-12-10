@@ -1441,7 +1441,7 @@ public class AdminController : ControllerBase
 
         // Set here rather than by the key generator, because a main organization points at itself.
         var id = GuidStringValueGenerator.NewId();
-        var now = LegacyNow();
+        var now = NowToSecond();
         var organization = new TblOrganization
         {
             Id = id,
@@ -1548,7 +1548,7 @@ public class AdminController : ControllerBase
         // Saving values that did not change keeps the row's Updated.
         if (_db.Entry(organization).State == EntityState.Modified)
         {
-            var now = LegacyNow();
+            var now = NowToSecond();
             organization.Updated = now;
             organization.UpdatedBy = actingEmployeeId;
             await _db.SaveChangesAsync(cancellationToken);
@@ -2397,10 +2397,20 @@ public class AdminController : ControllerBase
 
     private static string? EmptyToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    // Created/Updated of TblGender, TblChannel and TblOrganization are text that the legacy application parses
-    // month first.
+    // Created/Updated of TblGender and TblChannel are text that the legacy application parses month first.
+    // TblOrganization's became datetime2(0) on 2026-12-10: see NowToSecond.
     private static string LegacyNow() =>
         DateTime.Now.ToString(UserManagementController.LegacyDateFormat, CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Thai local time cut to whole seconds, for <c>datetime2(0)</c> columns (<c>TblOrganization.Created</c>/<c>Updated</c>),
+    /// which would otherwise round half a second up.
+    /// </summary>
+    private static DateTime NowToSecond()
+    {
+        var now = DateTime.Now;
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond));
+    }
 
     private static string NameEnOrTh(string? nameEn, string nameTh) =>
         (string.IsNullOrWhiteSpace(nameEn) ? nameTh : nameEn).Trim();
