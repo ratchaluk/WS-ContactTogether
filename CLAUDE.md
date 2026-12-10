@@ -225,6 +225,11 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   ones is renumbered 1..n on every write, as the legacy page did; no groups = everyone; dates are date-only and
   `DateExpire` is the last day shown; [docs/Broadcast.md](docs/Broadcast.md)). Their `GetXxx` include disabled rows, unlike the drop-down
   lists of `ListOfValuesController`. Employees stay in `UserManagementController`.
+  `GET Secret/Services`, `Secret/Contacts` (paged, latest first, disabled rows included) and `Secret/Service?code=|id=`
+  are read-only views for checking what was saved without SSMS: every column of `TblService`/`TblContact`/`TblActivity`
+  as stored, plus the name behind each id (a null name beside a filled id = an id that matches no row). The detail lists
+  every `TblActivity` line and the `TblContact` rows they point at; `TblService.ContactId` is not written by anything yet
+  ([docs/Secret.md](docs/Secret.md)).
 - `WeatherForecastController` + [WeatherForecast.cs](WeatherForecast.cs)
   are leftover template code and can be deleted.
 

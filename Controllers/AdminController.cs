@@ -15,6 +15,7 @@ namespace ContactTogetherApi.Controllers;
 /// ข้อมูลที่จัดการในหน้าผู้ดูแลระบบ: หัวข้อกลุ่ม (<c>TblUserGroup</c> ไม่เกี่ยวกับสมาชิก) เพศ (<c>TblGender</c>)
 /// ช่องทาง (<c>TblChannel</c>) สถานะ (<c>TblStatus</c>) ระดับ (<c>TblLevel</c>) ประเภท (<c>TblCategory</c>)
 /// หน่วยงาน (<c>TblOrganization</c>) และประกาศ (<c>TblBroadcast</c> + กลุ่มที่เห็น <c>TblBroadcastGroup</c>)
+/// และ <c>Secret/*</c> ดูข้อมูลที่บันทึกจริงใน <c>TblService</c> / <c>TblContact</c> / <c>TblActivity</c> (อ่านอย่างเดียว)
 /// ตัวเลือกของ drop-down อยู่ที่ <see cref="ListOfValuesController"/> ยังไม่ตรวจสิทธิ์ตามบทบาท ทุกคนที่ login เรียกได้
 /// </summary>
 [ApiController]
@@ -2008,6 +2009,382 @@ public class AdminController : ControllerBase
         IsEnable = broadcast.IsEnable,
         Groups = groups.ToList(),
         Updated = broadcast.Updated,
+    };
+
+    // ----- Secret: read-only views of what was saved in TblService / TblContact / TblActivity -----
+
+    /// <summary>
+    /// คืน <c>TblService</c> ตามที่บันทึกจริง (รวมที่ปิดใช้งาน) แบ่งหน้า ใหม่สุดก่อน สำหรับตรวจข้อมูลแทนการเปิด SSMS
+    /// ทุกคอลัมน์ค่าดิบ และมีชื่อของ id แต่ละตัวคู่กัน ชื่อเป็น null ทั้งที่ id มีค่า = id นั้นไม่มีในตาราง lookup
+    /// </summary>
+    [HttpGet("Secret/Services")]
+    [ProducesResponseType(typeof(PagedEnvelope<SecretServiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetSecretServices(
+        [FromQuery] SecretServiceListRequest request,
+        CancellationToken cancellationToken)
+    {
+        ValidatePaging(request.PageNumber, request.PageSize);
+        ValidateRange(request.From, request.To);
+        if (!TryParseIsEnable(request.IsEnable, out var enable) || !ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var services = _db.TblServices.AsNoTracking();
+        if (enable is not null)
+        {
+            services = services.Where(s => s.IsEnable == enable);
+        }
+
+        if (EmptyToNull(request.Code) is { } code)
+        {
+            services = services.Where(s => s.Code!.Contains(code));
+        }
+
+        if (EmptyToNull(request.CreatedBy) is { } createdBy)
+        {
+            createdBy = createdBy.ToUpperInvariant();
+            services = services.Where(s => s.CreatedBy == createdBy);
+        }
+
+        if (request.From is { } from)
+        {
+            services = services.Where(s => s.Created >= from);
+        }
+
+        if (request.To is { } to)
+        {
+            services = services.Where(s => s.Created <= to);
+        }
+
+        var total = await services.CountAsync(cancellationToken);
+        var skip = (long)(request.PageNumber - 1) * request.PageSize;
+        List<SecretServiceResponse> data = [];
+        if (skip < total)
+        {
+            // Id is the key, so the order is total and a row cannot move between pages.
+            data = await ProjectSecretServices(services.OrderByDescending(s => s.Created).ThenBy(s => s.Id))
+                .Skip((int)skip)
+                .Take(request.PageSize)
+                .ToListAsync(cancellationToken);
+        }
+
+        return Ok(SecretPage(data, total, request.PageNumber, request.PageSize));
+    }
+
+    /// <summary>
+    /// คืน <c>TblContact</c> (สายที่รับ หนึ่งแถวต่อสาย) ตามที่บันทึกจริง แบ่งหน้า <c>ContactStart</c> ใหม่สุดก่อน
+    /// พร้อมชื่อประเภท ช่องทาง ภูมิภาค และผู้รับสาย
+    /// </summary>
+    [HttpGet("Secret/Contacts")]
+    [ProducesResponseType(typeof(PagedEnvelope<SecretContactResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetSecretContacts(
+        [FromQuery] SecretContactListRequest request,
+        CancellationToken cancellationToken)
+    {
+        ValidatePaging(request.PageNumber, request.PageSize);
+        ValidateRange(request.From, request.To);
+        var isService = EmptyToNull(request.IsService)?.ToUpperInvariant();
+        if (isService is not (null or "T" or "F"))
+        {
+            ModelState.AddModelError(nameof(request.IsService), "isService must be 'T' or 'F'.");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var contacts = _db.TblContacts.AsNoTracking();
+        if (EmptyToNull(request.Id) is { } id)
+        {
+            contacts = contacts.Where(c => c.Id == id);
+        }
+
+        if (EmptyToNull(request.CreatedBy) is { } createdBy)
+        {
+            createdBy = createdBy.ToUpperInvariant();
+            contacts = contacts.Where(c => c.CreatedBy == createdBy);
+        }
+
+        if (isService is not null)
+        {
+            contacts = contacts.Where(c => c.IsService == isService);
+        }
+
+        if (request.From is { } from)
+        {
+            contacts = contacts.Where(c => c.ContactStart >= from);
+        }
+
+        if (request.To is { } to)
+        {
+            contacts = contacts.Where(c => c.ContactStart <= to);
+        }
+
+        var total = await contacts.CountAsync(cancellationToken);
+        var skip = (long)(request.PageNumber - 1) * request.PageSize;
+        List<SecretContactResponse> data = [];
+        if (skip < total)
+        {
+            data = await ProjectSecretContacts(contacts.OrderByDescending(c => c.ContactStart).ThenBy(c => c.Id))
+                .Skip((int)skip)
+                .Take(request.PageSize)
+                .ToListAsync(cancellationToken);
+        }
+
+        return Ok(SecretPage(data, total, request.PageNumber, request.PageSize));
+    }
+
+    /// <summary>
+    /// คืนเรื่องเดียวตาม <c>id</c> หรือเลขเรื่อง <c>code</c> (ส่งอย่างใดอย่างหนึ่ง) รวมที่ปิดใช้งาน พร้อม
+    /// <c>TblActivity</c> ทุก Line (รวมที่ลบแล้ว) และ <c>TblContact</c> ทุกแถวที่เรื่องหรือ activity ชี้ไป
+    /// </summary>
+    [HttpGet("Secret/Service")]
+    [ProducesResponseType(typeof(SecretServiceDetailResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetSecretService(
+        [FromQuery] string? id,
+        [FromQuery] string? code,
+        CancellationToken cancellationToken)
+    {
+        // Ids are stored in upper case and the DB collation is case-sensitive.
+        var serviceId = EmptyToNull(id)?.ToUpperInvariant();
+        var serviceCode = EmptyToNull(code);
+        if ((serviceId is null) == (serviceCode is null))
+        {
+            ModelState.AddModelError(nameof(id), "Send either id or code.");
+            return ValidationProblem(ModelState);
+        }
+
+        var services = _db.TblServices.AsNoTracking();
+        services = serviceId is not null
+            ? services.Where(s => s.Id == serviceId)
+            : services.Where(s => s.Code == serviceCode);
+
+        // Code is not unique in the schema: should it repeat, the latest service is shown.
+        var service = await ProjectSecretServices(services.OrderByDescending(s => s.Created).ThenBy(s => s.Id))
+            .FirstOrDefaultAsync(cancellationToken);
+        if (service is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลเรื่อง"));
+        }
+
+        var activities = await (
+            from a in _db.TblActivities.AsNoTracking()
+            where a.ServiceId == service.Id
+            orderby a.Line, a.Created
+            select new SecretActivityResponse
+            {
+                Id = a.Id,
+                ServiceId = a.ServiceId,
+                Line = a.Line,
+                Code = a.Code,
+                ContactId = a.ContactId,
+                ContactDetail = _db.TblContacts
+                    .Where(c => c.Id == a.ContactId).Select(c => c.ContactDetail).FirstOrDefault(),
+                CategoryId = a.CategoryId,
+                CategoryName = _db.TblCategories
+                    .Where(c => c.Id == a.CategoryId).Select(c => c.NameTh).FirstOrDefault(),
+                StatusId = a.StatusId,
+                StatusName = _db.TblStatuses
+                    .Where(s => s.Id == a.StatusId).Select(s => s.NameTh).FirstOrDefault(),
+                StatusIsType = _db.TblStatuses
+                    .Where(s => s.Id == a.StatusId).Select(s => s.IsType).FirstOrDefault(),
+                DateOpened = a.DateOpened,
+                DateClosed = a.DateClosed,
+                Summary = a.Summary,
+                Detail = a.Detail,
+                FileName = a.FileName,
+                HasAttachment = a.Attachment != null,
+                OwnerId = a.OwnerId,
+                OwnerName = _db.TblEmployees.Where(e => e.Id == a.OwnerId)
+                    .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                    .FirstOrDefault(),
+                GroupId = a.GroupId,
+                GroupName = _db.TblUserGroups.Where(g => g.GroupId.ToString() == a.GroupId)
+                    .Select(g => g.GroupName).FirstOrDefault(),
+                IsReceived = a.IsReceived,
+                IsEnable = a.IsEnable,
+                CreatedBy = a.CreatedBy,
+                CreatedByName = _db.TblEmployees.Where(e => e.Id == a.CreatedBy)
+                    .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                    .FirstOrDefault(),
+                Created = a.Created,
+                UpdatedBy = a.UpdatedBy,
+                UpdatedByName = _db.TblEmployees.Where(e => e.Id == a.UpdatedBy)
+                    .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                    .FirstOrDefault(),
+                Updated = a.Updated,
+            }).ToListAsync(cancellationToken);
+
+        // The call is on TblActivity.ContactId. TblService.ContactId is a uniqueidentifier that nothing writes yet;
+        // TblContact.ID is text, so try both spellings of the Guid.
+        var contactIds = activities
+            .Select(a => a.ContactId)
+            .OfType<string>()
+            .Where(c => c.Length > 0)
+            .ToHashSet(StringComparer.Ordinal);
+        if (service.ContactId is { } serviceContactId)
+        {
+            contactIds.Add(serviceContactId.ToString("N").ToUpperInvariant());
+            contactIds.Add(serviceContactId.ToString("D").ToUpperInvariant());
+        }
+
+        List<SecretContactResponse> contacts = [];
+        if (contactIds.Count > 0)
+        {
+            contacts = await ProjectSecretContacts(_db.TblContacts.AsNoTracking()
+                    .Where(c => contactIds.Contains(c.Id!))
+                    .OrderByDescending(c => c.ContactStart)
+                    .ThenBy(c => c.Id))
+                .ToListAsync(cancellationToken);
+        }
+
+        return Ok(new SecretServiceDetailResponse
+        {
+            Service = service,
+            Contacts = contacts,
+            Activities = activities,
+        });
+    }
+
+    /// <summary>
+    /// Every TblService column and the name behind each id, in one query. None of these columns has an FK, hence
+    /// the subqueries; TblAccount.Id has legacy duplicates, so FirstOrDefault() picks one of them.
+    /// </summary>
+    private IQueryable<SecretServiceResponse> ProjectSecretServices(IQueryable<TblService> services) =>
+        from s in services
+        select new SecretServiceResponse
+        {
+            Id = s.Id,
+            Code = s.Code,
+            CategoryId = s.CategoryId,
+            CategoryName = _db.TblCategories.Where(c => c.Id == s.CategoryId).Select(c => c.NameTh).FirstOrDefault(),
+            ServiceTitleId = s.ServiceTitleId,
+            ServiceTitleText = _db.TblServiceTitles
+                .Where(t => t.Id.ToString() == s.ServiceTitleId).Select(t => t.ServiceTitleText).FirstOrDefault(),
+            StatusId = s.StatusId,
+            StatusName = _db.TblStatuses.Where(t => t.Id == s.StatusId).Select(t => t.NameTh).FirstOrDefault(),
+            StatusIsType = _db.TblStatuses.Where(t => t.Id == s.StatusId).Select(t => t.IsType).FirstOrDefault(),
+            OwnerId = s.OwnerId,
+            OwnerName = _db.TblEmployees.Where(e => e.Id == s.OwnerId)
+                .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                .FirstOrDefault(),
+            ChannelIncomingId = s.ChannelIncomingId,
+            ChannelIncomingName = _db.TblChannels
+                .Where(c => c.Id == s.ChannelIncomingId).Select(c => c.NameTh).FirstOrDefault(),
+            ChannelOutgoingId = s.ChannelOutgoingId,
+            ChannelOutgoingName = _db.TblChannels
+                .Where(c => c.Id == s.ChannelOutgoingId).Select(c => c.NameTh).FirstOrDefault(),
+            CallBack = s.CallBack,
+            AccountId = s.AccountId,
+            AccountName = _db.TblAccounts.Where(a => a.Id == s.AccountId)
+                .Select(a => (a.SalutationTh ?? "") + (a.FirstnameTh ?? "") + " " + (a.LastnameTh ?? ""))
+                .FirstOrDefault(),
+            Summary = s.Summary,
+            Detail = s.Detail,
+            ServiceArea = s.ServiceArea,
+            OrganizationId = s.OrganizationId,
+            OrganizationName = _db.TblOrganizations
+                .Where(o => o.Id == s.OrganizationId).Select(o => o.NameTh).FirstOrDefault(),
+            ServiceReference = s.ServiceReference,
+            ServiceReferenceName = _db.TblReferences
+                .Where(r => r.Id == s.ServiceReference).Select(r => r.NameTh).FirstOrDefault(),
+            ServiceReferenceLink = s.ServiceReferenceLink,
+            AreaId = s.AreaId,
+            AreaName = _db.TblAreas.Where(a => a.Id == s.AreaId).Select(a => a.NameTh).FirstOrDefault(),
+            Remark = s.Remark,
+            LevelSeverityId = s.LevelSeverityId,
+            LevelSeverityName = _db.TblLevels
+                .Where(l => l.Id == s.LevelSeverityId).Select(l => l.NameTh).FirstOrDefault(),
+            LevelPriorityId = s.LevelPriorityId,
+            LevelPriorityName = _db.TblLevels
+                .Where(l => l.Id == s.LevelPriorityId).Select(l => l.NameTh).FirstOrDefault(),
+            LevelSecretId = s.LevelSecretId,
+            LevelSecretName = _db.TblLevels
+                .Where(l => l.Id == s.LevelSecretId).Select(l => l.NameTh).FirstOrDefault(),
+            ContactId = s.ContactId,
+            IsEnable = s.IsEnable,
+            DateOpened = s.DateOpened,
+            DateClosed = s.DateClosed,
+            OnScene = s.OnScene,
+            CreatedBy = s.CreatedBy,
+            CreatedByName = _db.TblEmployees.Where(e => e.Id == s.CreatedBy)
+                .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                .FirstOrDefault(),
+            Created = s.Created,
+            UpdatedBy = s.UpdatedBy,
+            UpdatedByName = _db.TblEmployees.Where(e => e.Id == s.UpdatedBy)
+                .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                .FirstOrDefault(),
+            Updated = s.Updated,
+        };
+
+    /// <summary>Every TblContact column and the name behind each id, in one query.</summary>
+    private IQueryable<SecretContactResponse> ProjectSecretContacts(IQueryable<TblContact> contacts) =>
+        from c in contacts
+        select new SecretContactResponse
+        {
+            Id = c.Id,
+            ContactDetail = c.ContactDetail,
+            CategoryId = c.CategoryId,
+            CategoryName = _db.TblCategories.Where(t => t.Id == c.CategoryId).Select(t => t.NameTh).FirstOrDefault(),
+            ChannelId = c.ChannelId,
+            ChannelName = _db.TblChannels.Where(t => t.Id == c.ChannelId).Select(t => t.NameTh).FirstOrDefault(),
+            RegionId = c.RegionId,
+            RegionName = _db.TblRegions.Where(r => r.Id == c.RegionId).Select(r => r.RegionName).FirstOrDefault(),
+            MenuIvr = c.MenuIvr,
+            IsService = c.IsService,
+            ContactStart = c.ContactStart,
+            ContactEnd = c.ContactEnd,
+            CreatedBy = c.CreatedBy,
+            CreatedByName = _db.TblEmployees.Where(e => e.Id == c.CreatedBy)
+                .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                .FirstOrDefault(),
+        };
+
+    private void ValidatePaging(int pageNumber, int pageSize)
+    {
+        if (pageNumber < 1)
+        {
+            ModelState.AddModelError("PageNumber", "PageNumber must be 1 or greater.");
+        }
+
+        if (pageSize is < 1 or > MaxPageSize)
+        {
+            ModelState.AddModelError("PageSize", $"PageSize must be between 1 and {MaxPageSize}.");
+        }
+    }
+
+    private void ValidateRange(DateTime? from, DateTime? to)
+    {
+        if (from > to)
+        {
+            ModelState.AddModelError("From", "From must not be after To.");
+        }
+    }
+
+    private static PagedEnvelope<T> SecretPage<T>(List<T> data, int total, int pageNumber, int pageSize) => new()
+    {
+        Message = total == 0 ? "ไม่พบข้อมูล" : $"พบข้อมูล {total} รายการ",
+        Data = data,
+        Meta = new PagedMeta
+        {
+            Pagination = new PaginationMeta
+            {
+                CurrentPage = pageNumber,
+                PerPage = pageSize,
+                Total = total,
+                TotalPages = (int)Math.Ceiling(total / (double)pageSize),
+            },
+        },
     };
 
     private static string? EmptyToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

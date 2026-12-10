@@ -496,6 +496,26 @@ Authorization: Bearer {{token}}
 
 ###
 
+# Secret - TblService rows as stored (disabled ones included), latest Created first, with the name behind each id.
+# Filters: code (part of), createdBy (employee id), from/to (Created, Thai local time, both included), isEnable=T/F.
+GET {{ContactTogetherApi_HostAddress}}/Admin/Secret/Services?pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+# Secret - TblContact rows (one per call) as stored, latest ContactStart first, with category/channel/region/agent
+# names. Filters: id, createdBy, from/to (ContactStart), isService=T/F.
+GET {{ContactTogetherApi_HostAddress}}/Admin/Secret/Contacts?from=2026-12-01T00:00:00&pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+# Secret - one service by code or id (send one of them) with every TblActivity line and the TblContact rows they use.
+GET {{ContactTogetherApi_HostAddress}}/Admin/Secret/Service?code=69120900001
+Authorization: Bearer {{token}}
+
+###
+
 # The caller's broadcasts for the top bar - enabled, today between dateStart and dateExpire (both included), and
 # either for everyone or for a group the caller is in. By seq. isNew = the first 4 days. [] when there is none.
 GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetBroadcast
