@@ -218,8 +218,9 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   `…ServiceType` manage `TblCategory` (all three `CategoryType` trees; depth is capped for `CONTACT` and
   `ACTIVITY`; `ServicesController.InitialOperationCategoryId` cannot be disabled; reports 05/06 and the frontend
   match some category names, see [docs/ServiceType.md](docs/ServiceType.md)). `…Organization` manage `TblOrganization`
-  (two levels, กระทรวง → กรม; `RefId` never changes; a main organization with enabled sub-organizations cannot be
-  disabled; its `GetOrganization` is the only paged one, a `PagedEnvelope` with `search`/`refId` filters;
+  (two levels, กระทรวง → กรม; `RefId` never changes; disabling a main organization disables its enabled
+  sub-organizations too, as the legacy page did, and enabling it again does not bring them back; `AddNewService` accepts
+  only an enabled organization, `UpdateService` also the service's current one; its `GetOrganization` is the only paged one, a `PagedEnvelope` with `search`/`refId` filters;
   [docs/Organization.md](docs/Organization.md)). `…Broadcast` manage `TblBroadcast` and its `TblBroadcastGroup` rows
   (the top bar's announcements; descriptions are unsanitized HTML, so the frontend sanitizes them; `Seq` of the enabled
   ones is renumbered 1..n on every write, as the legacy page did; no groups = everyone; dates are date-only and

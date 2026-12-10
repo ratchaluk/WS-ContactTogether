@@ -45,7 +45,7 @@
 | `summary` | 500 | หัวเรื่อง | ผู้ใช้กรอก |
 | `detail` | ไม่จำกัด | รายละเอียด | ผู้ใช้กรอก |
 | `serviceArea` | 2000 | พื้นที่ที่เกี่ยวข้อง (ข้อความอิสระ) | ผู้ใช้กรอก |
-| `organizationId` | 200 | หน่วยงานที่รับผิดชอบ | `id` ของหน่วยงานย่อยจาก `GET /ListOfValues/GetOrganization` ([GetOrganization.md](GetOrganization.md)) |
+| `organizationId` | 200 | หน่วยงานที่รับผิดชอบ | `id` ของหน่วยงานย่อยจาก `GET /ListOfValues/GetOrganization` ([GetOrganization.md](GetOrganization.md)) ต้องเปิดใช้งานอยู่ (ตั้งแต่ 10 ธ.ค. 2569) หน่วยงานที่ปิดแล้วหรือไม่มีจริง = 400 `errors.OrganizationId` (`No enabled TblOrganization row with Id '...'`) |
 | `serviceReference` | 500 | ที่มาข้อมูล (lookup `TblReference`) | `id` จาก `GET /ListOfValues/GetReference` (เช่น Joomla, Other Website, เจ้าหน้าที่กระทรวง, อื่นๆ) ส่ง id ที่ไม่มีในตาราง = 400 |
 | `serviceReferenceLink` | 500 | ลิงก์ที่มาข้อมูล (URL โพสต์/ข่าว) | ผู้ใช้กรอก |
 | `remark` | 500 | หมายเหตุ | ผู้ใช้กรอก |

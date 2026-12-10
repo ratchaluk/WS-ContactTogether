@@ -423,7 +423,7 @@ Content-Type: application/json
 ###
 
 # Update an organization - nameTh, isDefault and isEnable are required; remark left out or null is kept, "" clears it.
-# refId cannot change. 409 when disabling a main organization with enabled sub-organizations, or enabling a
+# refId cannot change. isEnable F on a main organization disables its sub-organizations too. 409 when enabling a
 # sub-organization whose main organization is disabled.
 PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateOrganization?id=00000000000000000000000000000000
 Authorization: Bearer {{token}}
@@ -439,7 +439,7 @@ Content-Type: application/json
 ###
 
 # Delete an organization - disables it, the row is kept, even when services or employees use it.
-# 409 for a main organization with enabled sub-organizations.
+# A main organization's enabled sub-organizations are disabled with it (enabling it again does not bring them back).
 DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteOrganization?id=00000000000000000000000000000000
 Authorization: Bearer {{token}}
 

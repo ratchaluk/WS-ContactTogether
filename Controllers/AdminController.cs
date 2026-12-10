@@ -1472,7 +1472,8 @@ public class AdminController : ControllerBase
     /// <summary>
     /// แก้ชื่อ <c>remark</c> ค่าเริ่มต้น และสถานะเปิด/ปิดของหน่วยงาน ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
     /// ไม่ส่ง <c>remark</c> = คงเดิม ย้ายไปหน่วยงานหลักอื่นไม่ได้ (แก้ <c>refId</c> ไม่ได้)
-    /// เงื่อนไขการปิดและเปิดกลับดู <see cref="ChangeOrganizationAsync"/> (409)
+    /// <c>isEnable = F</c> ของหน่วยงานหลักปิดหน่วยงานย่อยทั้งหมดด้วย เหมือน <c>DeleteOrganization</c>
+    /// เปิดหน่วยงานย่อยกลับขณะที่หน่วยงานหลักยังปิดอยู่ไม่ได้ (409)
     /// </summary>
     [HttpPut("UpdateOrganization")]
     [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status200OK)]
@@ -1502,16 +1503,15 @@ public class AdminController : ControllerBase
             cancellationToken);
 
     /// <summary>
-    /// ลบหน่วยงานโดยปิดใช้งาน (<c>IsEnable = F</c>) แถวยังอยู่ เรื่องและพนักงานที่อ้างหน่วยงานนี้ไม่เปลี่ยน
-    /// เปิดกลับด้วย <c>UpdateOrganization</c> ปิดหน่วยงานหลักที่ยังมีหน่วยงานย่อยเปิดใช้งานอยู่ไม่ได้ (409)
-    /// ระบบเดิมปิดหน่วยงานย่อยให้ทั้งกิ่ง ที่นี่ไม่ทำ เหมือนประเภทและสถานะ
+    /// ลบหน่วยงานโดยปิดใช้งาน (<c>IsEnable = F</c>) ไม่ลบแถวจริง เรื่องและพนักงานที่อ้างหน่วยงานนี้ไม่เปลี่ยน
+    /// ปิดหน่วยงานหลัก (กระทรวง) = ปิดหน่วยงานย่อย (กรม) ที่ยังเปิดอยู่ทั้งหมดด้วยเหมือนระบบเดิม
+    /// เปิดกลับด้วย <c>UpdateOrganization</c> ซึ่งเปิดเฉพาะแถวนั้น หน่วยงานย่อยต้องเปิดกลับทีละตัว
     /// </summary>
     [HttpDelete("DeleteOrganization")]
     [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
     public Task<IActionResult> DeleteOrganization([FromQuery, Required] string? id, CancellationToken cancellationToken) =>
         ChangeOrganizationAsync(id!, organization => organization.IsEnable = "F", cancellationToken);
 
@@ -1539,13 +1539,8 @@ public class AdminController : ControllerBase
         var wasDefault = organization.IsDefault == "T";
         change(organization);
 
-        var conflict = (wasEnabled, organization.IsEnable) switch
-        {
-            (true, "F") => await FindDisableConflictAsync(organization, cancellationToken),
-            (false, "T") => await FindEnableConflictAsync(organization, cancellationToken),
-            _ => null,
-        };
-        if (conflict is not null)
+        if (!wasEnabled && organization.IsEnable == "T"
+            && await FindEnableConflictAsync(organization, cancellationToken) is { } conflict)
         {
             return Conflict(new MessageResponse(StatusCodes.Status409Conflict, conflict));
         }
@@ -1553,9 +1548,29 @@ public class AdminController : ControllerBase
         // Saving values that did not change keeps the row's Updated.
         if (_db.Entry(organization).State == EntityState.Modified)
         {
-            organization.Updated = LegacyNow();
+            var now = LegacyNow();
+            organization.Updated = now;
             organization.UpdatedBy = actingEmployeeId;
             await _db.SaveChangesAsync(cancellationToken);
+
+            // Disabling a main organization disables its enabled sub-organizations too, as the legacy
+            // OrganizationRepo.Delete did (with their Updated). Enabling it again leaves them disabled.
+            if (wasEnabled && organization.IsEnable == "F" && organization.RefId == organization.Id)
+            {
+                var disabled = await _db.TblOrganizations
+                    .Where(o => o.RefId == organization.Id && o.Id != organization.Id && o.IsEnable == "T")
+                    .ExecuteUpdateAsync(
+                        set => set
+                            .SetProperty(o => o.IsEnable, "F")
+                            .SetProperty(o => o.Updated, now)
+                            .SetProperty(o => o.UpdatedBy, actingEmployeeId),
+                        cancellationToken);
+                _logger.LogInformation(
+                    "Organization {OrganizationId} disabled with {Count} sub-organizations by {EmployeeId}.",
+                    organization.Id,
+                    disabled,
+                    actingEmployeeId);
+            }
 
             // Only when it becomes the default, so that saving a row that is already T leaves the others alone.
             if (!wasDefault && organization.IsDefault == "T")
@@ -1568,13 +1583,6 @@ public class AdminController : ControllerBase
 
         return Ok(ToOrganizationResponse(organization));
     }
-
-    // A main organization only: a sub-organization has no children, since there are two levels.
-    private async Task<string?> FindDisableConflictAsync(TblOrganization organization, CancellationToken cancellationToken) =>
-        await _db.TblOrganizations.AsNoTracking().AnyAsync(
-            o => o.RefId == organization.Id && o.Id != organization.Id && o.IsEnable == "T", cancellationToken)
-            ? "ปิดใช้งานไม่ได้ เพราะยังมีหน่วยงานย่อยที่เปิดใช้งานอยู่"
-            : null;
 
     // An enabled sub-organization whose main organization is disabled would show up as a main one in the drop-downs.
     private async Task<string?> FindEnableConflictAsync(TblOrganization organization, CancellationToken cancellationToken) =>
