@@ -68,7 +68,7 @@
 | `summary` | 500 | |
 | `detail` | ไม่จำกัด | |
 | `serviceArea` | 2000 | |
-| `organizationId` | 200 | |
+| `organizationId` | 200 | ต้องเปิดใช้งานอยู่ ยกเว้นค่าเดิมของเรื่อง (ส่งค่าเดิมซ้ำได้แม้หน่วยงานนั้นถูกปิดไปแล้ว) เปลี่ยนเป็นหน่วยงานที่ปิดแล้ว = 400 `errors.OrganizationId` |
 | `serviceReference` | 500 | id จาก `GetReference` |
 | `serviceReferenceLink` | 500 | |
 | `areaId` | 200 | id จาก `GetArea` |

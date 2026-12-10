@@ -618,7 +618,7 @@ public class ServicesController : ControllerBase
                 "Token has no sub claim; cannot attribute the new service."));
         }
 
-        await ValidateLookupsAsync(request, request.ServiceTitleId, cancellationToken);
+        await ValidateLookupsAsync(request, request.ServiceTitleId, currentOrganizationId: null, cancellationToken);
 
         // For the first operation (Line 1). [Required] has already rejected a missing or blank value.
         var contactId = request.ContactId!.Trim();
@@ -816,7 +816,12 @@ public class ServicesController : ControllerBase
             return ValidationProblem(ModelState);
         }
 
-        await ValidateLookupsAsync(request, request.ServiceTitleId, cancellationToken);
+        // Read before the locked read below, which needs valid input first. A missing service is reported there.
+        var currentOrganizationId = await _db.TblServices.AsNoTracking()
+            .Where(s => s.Id == serviceId)
+            .Select(s => s.OrganizationId)
+            .FirstOrDefaultAsync(cancellationToken);
+        await ValidateLookupsAsync(request, request.ServiceTitleId, currentOrganizationId, cancellationToken);
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -1582,6 +1587,7 @@ public class ServicesController : ControllerBase
     private async Task ValidateLookupsAsync(
         ServiceFieldsRequest request,
         string? serviceTitleId,
+        string? currentOrganizationId,
         CancellationToken cancellationToken)
     {
         await CheckAsync(nameof(request.CategoryId), request.CategoryId, _db.TblCategories.Select(x => x.Id));
@@ -1591,7 +1597,11 @@ public class ServicesController : ControllerBase
         await CheckAsync(nameof(request.ChannelIncomingId), request.ChannelIncomingId, _db.TblChannels.Select(x => x.Id));
         await CheckAsync(nameof(request.ChannelOutgoingId), request.ChannelOutgoingId, _db.TblChannels.Select(x => x.Id));
         await CheckAsync(nameof(request.AccountId), request.AccountId, _db.TblAccounts.Select(x => x.Id));
-        await CheckAsync(nameof(request.OrganizationId), request.OrganizationId, _db.TblOrganizations.Select(x => x.Id));
+        // Only an enabled organization, except the one the service already has (UpdateService), so that a service
+        // whose organization was disabled later can still be edited without choosing another one.
+        await CheckAsync(nameof(request.OrganizationId), request.OrganizationId,
+            _db.TblOrganizations.Where(x => x.IsEnable == "T" || x.Id == currentOrganizationId).Select(x => x.Id),
+            "No enabled TblOrganization row with Id '{0}'.");
         await CheckAsync(nameof(request.ServiceReference), request.ServiceReference, _db.TblReferences.Select(x => x.Id));
         await CheckAsync(nameof(request.AreaId), request.AreaId, _db.TblAreas.Select(x => x.Id));
 
@@ -1615,11 +1625,11 @@ public class ServicesController : ControllerBase
         IQueryable<string> LevelIds(string levelType) =>
             _db.TblLevels.Where(x => x.LevelType == levelType).Select(x => x.Id);
 
-        async Task CheckAsync(string field, string? id, IQueryable<string> ids)
+        async Task CheckAsync(string field, string? id, IQueryable<string> ids, string message = "No row with Id '{0}'.")
         {
             if (!string.IsNullOrEmpty(id) && !await ids.AnyAsync(x => x == id, cancellationToken))
             {
-                ModelState.AddModelError(field, $"No row with Id '{id}'.");
+                ModelState.AddModelError(field, string.Format(CultureInfo.InvariantCulture, message, id));
             }
         }
     }

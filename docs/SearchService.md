@@ -51,7 +51,7 @@ GET /Services/SearchService?AccountPhoneNo=0909840822&PageNumber=1&PageSize=20
 | `ServiceCode` | string | **บางส่วน** | เลขที่เรื่อง เช่น `690702` เจอเรื่องที่มี `690702` อยู่ในเลขที่ (เรื่องของวันที่ 2 ก.ค. 2569) |
 | `ServiceSummary` | string | **บางส่วน** | หัวเรื่อง |
 | `ServicesStatus` | string | ตรงทั้งค่า | id สถานะ (`TblStatus.Id`) |
-| `ServiceType` | string | ตรงทั้งค่า | id ประเภทบริการ (`TblCategory.Id`) จาก `GET /ListOfValues/GetServiceType` |
+| `ServiceType` | string | ตรงทั้งค่า | id ประเภทบริการ (`TblCategory.Id`) จาก `GET /ListOfValues/GetCategory` |
 | `ServiceTitleId` | string | ตรงทั้งค่า | id หัวข้อเรื่อง (`TblServiceTitles.Id`) ตัวพิมพ์เล็กหรือใหญ่ก็ได้ |
 | `ServiceReference` | string | ตรงทั้งค่า | id ที่มาข้อมูล (`TblReference.Id`) ตัวพิมพ์เล็กหรือใหญ่ก็ได้ |
 | `LevelPriorityId` | string | ตรงทั้งค่า | id ความสำคัญ (`TblLevel.Id` ประเภท `PRIORITY`) ตัวพิมพ์เล็กหรือใหญ่ก็ได้ |
@@ -84,7 +84,7 @@ GET /Services/SearchService?AccountPhoneNo=0909840822&PageNumber=1&PageSize=20
 
 | Parameter | ดึงรายการจาก |
 |---|---|
-| `ServiceType` | `GET /ListOfValues/GetServiceType` (`id`) |
+| `ServiceType` | `GET /ListOfValues/GetCategory` (`id`) |
 | `ServiceTitleId` | `GET /ListOfValues/GetServiceTitle` ([GetServiceTitle.md](GetServiceTitle.md)) |
 | `ServiceReference` | `GET /ListOfValues/GetReference` ([GetReference.md](GetReference.md)) |
 | `LevelPriorityId` | `GET /ListOfValues/GetLevel?levelType=PRIORITY` ([GetLevel.md](GetLevel.md)) |

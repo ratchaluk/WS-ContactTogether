@@ -13,8 +13,9 @@ namespace ContactTogetherApi.Controllers;
 
 /// <summary>
 /// ข้อมูลที่จัดการในหน้าผู้ดูแลระบบ: หัวข้อกลุ่ม (<c>TblUserGroup</c> ไม่เกี่ยวกับสมาชิก) เพศ (<c>TblGender</c>)
-/// ช่องทาง (<c>TblChannel</c>) สถานะ (<c>TblStatus</c>) ระดับ (<c>TblLevel</c>)
-/// และประเภท (<c>TblCategory</c>)
+/// ช่องทาง (<c>TblChannel</c>) สถานะ (<c>TblStatus</c>) ระดับ (<c>TblLevel</c>) ประเภท (<c>TblCategory</c>)
+/// หน่วยงาน (<c>TblOrganization</c>) และประกาศ (<c>TblBroadcast</c> + กลุ่มที่เห็น <c>TblBroadcastGroup</c>)
+/// และ <c>Secret/*</c> ดูข้อมูลที่บันทึกจริงใน <c>TblService</c> / <c>TblContact</c> / <c>TblActivity</c> (อ่านอย่างเดียว)
 /// ตัวเลือกของ drop-down อยู่ที่ <see cref="ListOfValuesController"/> ยังไม่ตรวจสิทธิ์ตามบทบาท ทุกคนที่ login เรียกได้
 /// </summary>
 [ApiController]
@@ -22,6 +23,11 @@ namespace ContactTogetherApi.Controllers;
 [Authorize]
 public class AdminController : ControllerBase
 {
+    private const int MaxPageSize = 100;
+
+    /// <summary>Binary Thai collation for name searches, as in <see cref="UserManagementController"/>.</summary>
+    private const string BinaryCollation = "Thai_100_BIN2";
+
     private readonly ApplicationDbContext _db;
     private readonly ILogger<AdminController> _logger;
 
@@ -1006,7 +1012,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// คืนประเภท (<c>TblCategory</c>) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการเรียบเรียงตามชุดแล้วตามชื่อ สำหรับหน้าจัดการประเภท
     /// กรองด้วย <paramref name="categoryType"/> (<c>SERVICE</c>/<c>CONTACT</c>/<c>ACTIVITY</c>) และ
-    /// <paramref name="isEnable"/> (<c>T</c>/<c>F</c>) ต่างจาก <c>ListOfValues/GetServiceType</c>
+    /// <paramref name="isEnable"/> (<c>T</c>/<c>F</c>) ต่างจาก <c>ListOfValues/GetCategory</c>
     /// ที่ส่งเฉพาะประเภทที่เปิดใช้งาน
     /// </summary>
     [HttpGet("GetServiceType")]
@@ -1300,7 +1306,1099 @@ public class AdminController : ControllerBase
         IsEnable = category.IsEnable,
     };
 
-    // Created/Updated of TblGender and TblChannel are text that the legacy application parses month first.
+    /// <summary>
+    /// คืนหน่วยงาน (<c>TblOrganization</c>) รวมที่ปิดใช้งาน แบ่งหน้า สำหรับตารางในหน้าจัดการหน่วยงาน
+    /// กรองด้วยชื่อ (<c>search</c>) กระทรวง (<c>refId</c>) และ <c>isEnable</c> ได้ เรียงเป็นกลุ่มตามชื่อกระทรวง
+    /// (กระทรวงก่อน แล้วกรมของมันตามชื่อ) แต่ละแถวมีชื่อกระทรวง (<c>refNameTh</c>) ในตัว
+    /// ต่างจาก <c>ListOfValues/GetOrganization</c> ที่ส่งเฉพาะที่เปิดใช้งาน ทั้งหมดในครั้งเดียว สำหรับ drop-down
+    /// </summary>
+    [HttpGet("GetOrganization")]
+    [ProducesResponseType(typeof(PagedEnvelope<AdminOrganizationListItemResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetOrganization(
+        [FromQuery] OrganizationListRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.PageNumber < 1)
+        {
+            ModelState.AddModelError(nameof(request.PageNumber), "PageNumber must be 1 or greater.");
+        }
+
+        if (request.PageSize is < 1 or > MaxPageSize)
+        {
+            ModelState.AddModelError(nameof(request.PageSize), $"PageSize must be between 1 and {MaxPageSize}.");
+        }
+
+        if (!TryParseIsEnable(request.IsEnable, out var enable) || !ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var organizations = _db.TblOrganizations.AsNoTracking();
+        if (enable is not null)
+        {
+            organizations = organizations.Where(o => o.IsEnable == enable);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.RefId))
+        {
+            var refId = request.RefId.Trim();
+            organizations = organizations.Where(o => o.RefId == refId);
+        }
+
+        // The Thai linguistic collation makes LIKE miss partly typed names, so compare in a binary collation,
+        // lower-cased on both sides because it is case-sensitive (as GetAllEmployee does).
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var search = request.Search.Trim().ToLowerInvariant();
+            organizations = organizations.Where(o =>
+                EF.Functions.Collate(o.NameTh.ToLower(), BinaryCollation).Contains(search)
+                || EF.Functions.Collate(o.NameEn!.ToLower(), BinaryCollation).Contains(search));
+        }
+
+        var total = await organizations.CountAsync(cancellationToken);
+
+        // long, because a huge PageNumber would overflow int into a negative OFFSET (a SQL error).
+        var skip = (long)(request.PageNumber - 1) * request.PageSize;
+        List<AdminOrganizationListItemResponse> data = [];
+        if (skip < total)
+        {
+            // Id is the key, so the join adds no rows. Names repeat across ministries (สำนักงานรัฐมนตรี),
+            // so the ids make the order total and a row cannot move between pages.
+            data = await (
+                from organization in organizations
+                join main in _db.TblOrganizations.AsNoTracking() on organization.RefId equals main.Id into mains
+                from main in mains.DefaultIfEmpty()
+                orderby main.NameTh,
+                    main.Id,
+                    organization.RefId == organization.Id ? 0 : 1,
+                    organization.NameTh,
+                    organization.Id
+                select new AdminOrganizationListItemResponse
+                {
+                    Id = organization.Id,
+                    RefId = organization.RefId,
+                    RefNameTh = main != null ? main.NameTh : null,
+                    NameTh = organization.NameTh,
+                    NameEn = organization.NameEn,
+                    Remark = organization.Remark,
+                    IsDefault = organization.IsDefault,
+                    IsEnable = organization.IsEnable,
+                })
+                .Skip((int)skip)
+                .Take(request.PageSize)
+                .ToListAsync(cancellationToken);
+        }
+
+        return Ok(new PagedEnvelope<AdminOrganizationListItemResponse>
+        {
+            Message = total == 0 ? "ไม่พบข้อมูล" : $"พบข้อมูล {total} รายการ",
+            Data = data,
+            Meta = new PagedMeta
+            {
+                Pagination = new PaginationMeta
+                {
+                    CurrentPage = request.PageNumber,
+                    PerPage = request.PageSize,
+                    Total = total,
+                    TotalPages = (int)Math.Ceiling(total / (double)request.PageSize),
+                },
+            },
+        });
+    }
+
+    /// <summary>
+    /// เพิ่มหน่วยงาน (<c>TblOrganization</c>) ที่เปิดใช้งาน ไม่ส่ง <c>refId</c> = หน่วยงานหลัก (กระทรวง)
+    /// ส่ง = หน่วยงานย่อย (กรม) ของหน่วยงานหลักนั้น ซึ่งต้องเปิดใช้งาน (มีได้ 2 ชั้น) ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
+    /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นในกลุ่มเดียวกันจะกลายเป็น <c>F</c>
+    /// </summary>
+    [HttpPost("AddOrganization")]
+    [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> AddOrganization(
+        [FromBody] CreateOrganizationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        // The lock also keeps a main organization from being disabled while a sub-organization is added to it.
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblOrganization", cancellationToken);
+
+        var refId = string.IsNullOrWhiteSpace(request.RefId) ? null : request.RefId.Trim();
+        if (refId is not null && !await _db.TblOrganizations.AsNoTracking().AnyAsync(
+                o => o.Id == refId && o.RefId == o.Id && o.IsEnable == "T", cancellationToken))
+        {
+            ModelState.AddModelError(nameof(request.RefId), $"No enabled main organization with id '{refId}'.");
+            return ValidationProblem(ModelState);
+        }
+
+        // Set here rather than by the key generator, because a main organization points at itself.
+        var id = GuidStringValueGenerator.NewId();
+        var now = LegacyNow();
+        var organization = new TblOrganization
+        {
+            Id = id,
+            RefId = refId ?? id,
+            NameTh = request.NameTh!.Trim(),
+            NameEn = NameEnOrTh(request.NameEn, request.NameTh),
+            Remark = string.IsNullOrWhiteSpace(request.Remark) ? null : request.Remark.Trim(),
+            IsDefault = request.IsDefault!,
+            IsEnable = "T",
+            Created = now,
+            CreatedBy = actingEmployeeId,
+            Updated = now,
+            UpdatedBy = actingEmployeeId,
+        };
+
+        _db.TblOrganizations.Add(organization);
+        await _db.SaveChangesAsync(cancellationToken);
+        if (organization.IsDefault == "T")
+        {
+            await ClearOtherDefaultOrganizationsAsync(organization, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, ToOrganizationResponse(organization));
+    }
+
+    /// <summary>
+    /// แก้ชื่อ <c>remark</c> ค่าเริ่มต้น และสถานะเปิด/ปิดของหน่วยงาน ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย
+    /// ไม่ส่ง <c>remark</c> = คงเดิม ย้ายไปหน่วยงานหลักอื่นไม่ได้ (แก้ <c>refId</c> ไม่ได้)
+    /// <c>isEnable = F</c> ของหน่วยงานหลักปิดหน่วยงานย่อยทั้งหมดด้วย เหมือน <c>DeleteOrganization</c>
+    /// เปิดหน่วยงานย่อยกลับขณะที่หน่วยงานหลักยังปิดอยู่ไม่ได้ (409)
+    /// </summary>
+    [HttpPut("UpdateOrganization")]
+    [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> UpdateOrganization(
+        [FromQuery, Required] string? id,
+        [FromBody] UpdateOrganizationRequest request,
+        CancellationToken cancellationToken) =>
+        ChangeOrganizationAsync(
+            id!,
+            organization =>
+            {
+                organization.NameTh = request.NameTh!.Trim();
+                organization.NameEn = NameEnOrTh(request.NameEn, request.NameTh);
+                organization.IsDefault = request.IsDefault!;
+                organization.IsEnable = request.IsEnable!;
+
+                // Null keeps it, so that a client that does not show the field cannot erase it.
+                if (request.Remark is not null)
+                {
+                    organization.Remark = string.IsNullOrWhiteSpace(request.Remark) ? null : request.Remark.Trim();
+                }
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// ลบหน่วยงานโดยปิดใช้งาน (<c>IsEnable = F</c>) ไม่ลบแถวจริง เรื่องและพนักงานที่อ้างหน่วยงานนี้ไม่เปลี่ยน
+    /// ปิดหน่วยงานหลัก (กระทรวง) = ปิดหน่วยงานย่อย (กรม) ที่ยังเปิดอยู่ทั้งหมดด้วยเหมือนระบบเดิม
+    /// เปิดกลับด้วย <c>UpdateOrganization</c> ซึ่งเปิดเฉพาะแถวนั้น หน่วยงานย่อยต้องเปิดกลับทีละตัว
+    /// </summary>
+    [HttpDelete("DeleteOrganization")]
+    [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteOrganization([FromQuery, Required] string? id, CancellationToken cancellationToken) =>
+        ChangeOrganizationAsync(id!, organization => organization.IsEnable = "F", cancellationToken);
+
+    private async Task<IActionResult> ChangeOrganizationAsync(
+        string id,
+        Action<TblOrganization> change,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblOrganization", cancellationToken);
+
+        var organization = await _db.TblOrganizations.FirstOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (organization is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลหน่วยงาน"));
+        }
+
+        var wasEnabled = organization.IsEnable == "T";
+        var wasDefault = organization.IsDefault == "T";
+        change(organization);
+
+        if (!wasEnabled && organization.IsEnable == "T"
+            && await FindEnableConflictAsync(organization, cancellationToken) is { } conflict)
+        {
+            return Conflict(new MessageResponse(StatusCodes.Status409Conflict, conflict));
+        }
+
+        // Saving values that did not change keeps the row's Updated.
+        if (_db.Entry(organization).State == EntityState.Modified)
+        {
+            var now = LegacyNow();
+            organization.Updated = now;
+            organization.UpdatedBy = actingEmployeeId;
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // Disabling a main organization disables its enabled sub-organizations too, as the legacy
+            // OrganizationRepo.Delete did (with their Updated). Enabling it again leaves them disabled.
+            if (wasEnabled && organization.IsEnable == "F" && organization.RefId == organization.Id)
+            {
+                var disabled = await _db.TblOrganizations
+                    .Where(o => o.RefId == organization.Id && o.Id != organization.Id && o.IsEnable == "T")
+                    .ExecuteUpdateAsync(
+                        set => set
+                            .SetProperty(o => o.IsEnable, "F")
+                            .SetProperty(o => o.Updated, now)
+                            .SetProperty(o => o.UpdatedBy, actingEmployeeId),
+                        cancellationToken);
+                _logger.LogInformation(
+                    "Organization {OrganizationId} disabled with {Count} sub-organizations by {EmployeeId}.",
+                    organization.Id,
+                    disabled,
+                    actingEmployeeId);
+            }
+
+            // Only when it becomes the default, so that saving a row that is already T leaves the others alone.
+            if (!wasDefault && organization.IsDefault == "T")
+            {
+                await ClearOtherDefaultOrganizationsAsync(organization, cancellationToken);
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return Ok(ToOrganizationResponse(organization));
+    }
+
+    // An enabled sub-organization whose main organization is disabled would show up as a main one in the drop-downs.
+    private async Task<string?> FindEnableConflictAsync(TblOrganization organization, CancellationToken cancellationToken) =>
+        organization.RefId == organization.Id || await _db.TblOrganizations.AsNoTracking().AnyAsync(
+            o => o.Id == organization.RefId && o.IsEnable == "T", cancellationToken)
+            ? null
+            : "เปิดใช้งานไม่ได้ เพราะหน่วยงานหลักปิดใช้งานอยู่";
+
+    /// <summary>
+    /// ค่าเริ่มต้นมีได้ตัวเดียวต่อกลุ่ม: หน่วยงานหลักทั้งหมด หรือหน่วยงานย่อยของหน่วยงานหลักเดียวกัน
+    /// รวมตัวที่ปิดใช้งาน ไม่แก้ <c>Updated</c> ของแถวอื่นตามระบบเดิม
+    /// </summary>
+    private Task ClearOtherDefaultOrganizationsAsync(TblOrganization organization, CancellationToken cancellationToken)
+    {
+        var siblings = organization.RefId == organization.Id
+            ? _db.TblOrganizations.Where(o => o.RefId == o.Id)
+            : _db.TblOrganizations.Where(o => o.RefId == organization.RefId && o.RefId != o.Id);
+
+        return siblings
+            .Where(o => o.Id != organization.Id && o.IsDefault == "T")
+            .ExecuteUpdateAsync(set => set.SetProperty(o => o.IsDefault, "F"), cancellationToken);
+    }
+
+    private static AdminOrganizationResponse ToOrganizationResponse(TblOrganization organization) => new()
+    {
+        Id = organization.Id,
+        RefId = organization.RefId,
+        NameTh = organization.NameTh,
+        NameEn = organization.NameEn,
+        Remark = organization.Remark,
+        IsDefault = organization.IsDefault,
+        IsEnable = organization.IsEnable,
+    };
+
+    /// <summary>
+    /// คืนประกาศ (<c>TblBroadcast</c>) ทุกแถวรวมที่ปิดใช้งาน พร้อมกลุ่มที่เห็น สำหรับหน้าจัดการประกาศ
+    /// ตัวที่เปิดใช้งานขึ้นก่อนตามลำดับ (<c>seq</c>) ตามด้วยตัวที่ปิดแล้ว แก้ล่าสุดก่อน ส่ง <paramref name="isEnable"/>
+    /// เพื่อกรอง ประกาศที่ผู้ใช้ควรเห็นตอนนี้อยู่ที่ <c>ListOfValues/GetBroadcast</c>
+    /// </summary>
+    [HttpGet("GetBroadcast")]
+    [ProducesResponseType(typeof(IEnumerable<AdminBroadcastResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetBroadcast([FromQuery] string? isEnable, CancellationToken cancellationToken)
+    {
+        if (!TryParseIsEnable(isEnable, out var enable))
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var query = _db.TblBroadcasts.AsNoTracking();
+        if (enable is not null)
+        {
+            query = query.Where(b => b.IsEnable == enable);
+        }
+
+        // A few dozen rows, so they are ordered here, where the two halves can sort differently.
+        var broadcasts = await query.ToListAsync(cancellationToken);
+        var ordered = broadcasts
+            .Where(b => b.IsEnable == "T")
+            .OrderBy(b => b.Seq ?? int.MaxValue)
+            .ThenBy(b => b.Created)
+            .Concat(broadcasts.Where(b => b.IsEnable != "T").OrderByDescending(b => b.Updated))
+            .ToList();
+
+        var groups = await LoadBroadcastGroupsAsync(ordered.Select(b => b.Id).ToList(), cancellationToken);
+
+        return Ok(ordered.Select(b => ToBroadcastResponse(b, groups[b.Id])));
+    }
+
+    /// <summary>
+    /// เพิ่มประกาศที่เปิดใช้งาน ไม่ส่ง <c>seq</c> = ต่อท้าย ส่ง = แทรกที่ลำดับนั้น ตัวอื่นเลื่อนลง
+    /// ไม่ส่ง <c>groupIds</c> หรือส่งว่าง = ทุกคนเห็น ไม่ส่ง <c>titleEn</c>/<c>descriptionEn</c> = ใช้ภาษาไทย
+    /// </summary>
+    [HttpPost("AddBroadcast")]
+    [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> AddBroadcast(
+        [FromBody] CreateBroadcastRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        ValidateBroadcastDates(request.DateStart, request.DateExpire);
+        var groupIds = ParseBroadcastGroupIds(request.GroupIds) ?? [];
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        // The lock keeps two requests from numbering the order at the same time.
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblBroadcast", cancellationToken);
+
+        await ValidateAddedBroadcastGroupsAsync(groupIds, cancellationToken);
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var now = DateTime.Now;
+        var broadcast = new TblBroadcast
+        {
+            Id = GuidStringValueGenerator.NewId(),
+            TitleTh = request.TitleTh!.Trim(),
+            TitleEn = NameEnOrTh(request.TitleEn, request.TitleTh),
+            DescriptionTh = request.DescriptionTh!.Trim(),
+            DescriptionEn = NameEnOrTh(request.DescriptionEn, request.DescriptionTh),
+            DateStart = request.DateStart!.Value.ToDateTime(TimeOnly.MinValue),
+            DateExpire = request.DateExpire?.ToDateTime(TimeOnly.MinValue),
+            BroadcastType = EmptyToNull(request.BroadcastType),
+            Remark = EmptyToNull(request.Remark),
+            HaveGroup = groupIds.Count > 0 ? "T" : "F",
+            IsEnable = "T",
+            Created = now,
+            CreatedBy = actingEmployeeId,
+            Updated = now,
+            UpdatedBy = actingEmployeeId,
+        };
+        foreach (var groupId in groupIds)
+        {
+            broadcast.TblBroadcastGroups.Add(NewBroadcastGroup(groupId, actingEmployeeId, now));
+        }
+
+        await NumberBroadcastsAsync(broadcast, request.Seq, keepPlace: false, cancellationToken);
+        _db.TblBroadcasts.Add(broadcast);
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var groups = await LoadBroadcastGroupsAsync([broadcast.Id], cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, ToBroadcastResponse(broadcast, groups[broadcast.Id]));
+    }
+
+    /// <summary>
+    /// แก้ประกาศทั้งแถว ไม่ส่ง <c>seq</c> = ลำดับเดิม ไม่ส่ง <c>groupIds</c> = กลุ่มเดิม ส่ง <c>[]</c> = ทุกคนเห็น
+    /// ไม่ส่ง <c>broadcastType</c>/<c>remark</c> = คงเดิม <c>isEnable = F</c> = ออกจากลำดับเหมือน <c>DeleteBroadcast</c>
+    /// </summary>
+    [HttpPut("UpdateBroadcast")]
+    [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateBroadcast(
+        [FromQuery, Required] string? id,
+        [FromBody] UpdateBroadcastRequest request,
+        CancellationToken cancellationToken)
+    {
+        ValidateBroadcastDates(request.DateStart, request.DateExpire);
+        var groupIds = ParseBroadcastGroupIds(request.GroupIds);
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        return await ChangeBroadcastAsync(
+            id!,
+            broadcast =>
+            {
+                broadcast.TitleTh = request.TitleTh!.Trim();
+                broadcast.TitleEn = NameEnOrTh(request.TitleEn, request.TitleTh);
+                broadcast.DescriptionTh = request.DescriptionTh!.Trim();
+                broadcast.DescriptionEn = NameEnOrTh(request.DescriptionEn, request.DescriptionTh);
+                broadcast.DateStart = request.DateStart!.Value.ToDateTime(TimeOnly.MinValue);
+                broadcast.DateExpire = request.DateExpire?.ToDateTime(TimeOnly.MinValue);
+                broadcast.IsEnable = request.IsEnable!;
+
+                // Null keeps them, so that a client that does not show the fields cannot erase them.
+                if (request.BroadcastType is not null)
+                {
+                    broadcast.BroadcastType = EmptyToNull(request.BroadcastType);
+                }
+
+                if (request.Remark is not null)
+                {
+                    broadcast.Remark = EmptyToNull(request.Remark);
+                }
+            },
+            request.Seq,
+            groupIds,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// ลบประกาศโดยปิดใช้งาน (<c>IsEnable = F</c>) เหมือนระบบเดิม ประกาศออกจากลำดับ ตัวที่อยู่ถัดไปเลื่อนขึ้น
+    /// กลุ่มที่กำหนดไว้ยังอยู่ เปิดกลับด้วย <c>UpdateBroadcast</c>
+    /// </summary>
+    [HttpDelete("DeleteBroadcast")]
+    [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteBroadcast([FromQuery, Required] string? id, CancellationToken cancellationToken) =>
+        ChangeBroadcastAsync(id!, broadcast => broadcast.IsEnable = "F", null, null, cancellationToken);
+
+    private async Task<IActionResult> ChangeBroadcastAsync(
+        string id,
+        Action<TblBroadcast> change,
+        int? seq,
+        List<int>? groupIds,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblBroadcast", cancellationToken);
+
+        var broadcast = await _db.TblBroadcasts
+            .Include(b => b.TblBroadcastGroups)
+            .FirstOrDefaultAsync(b => b.Id == id, cancellationToken);
+        if (broadcast is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลประกาศ"));
+        }
+
+        var now = DateTime.Now;
+        var wasEnabled = broadcast.IsEnable == "T";
+        change(broadcast);
+
+        var groupsChanged = false;
+        if (groupIds is not null)
+        {
+            // Groups it already has may be kept even if they have been disabled since.
+            var current = broadcast.TblBroadcastGroups.Where(g => g.IsEnable == "T").Select(g => g.GroupId);
+            await ValidateAddedBroadcastGroupsAsync(groupIds.Except(current).ToList(), cancellationToken);
+            if (!ModelState.IsValid)
+            {
+                return ValidationProblem(ModelState);
+            }
+
+            groupsChanged = ReplaceBroadcastGroups(broadcast, groupIds, actingEmployeeId, now);
+        }
+
+        await NumberBroadcastsAsync(broadcast, seq, keepPlace: wasEnabled, cancellationToken);
+
+        // Saving values that did not change keeps the row's Updated. The others' new numbers are saved either way.
+        if (groupsChanged || _db.Entry(broadcast).State == EntityState.Modified)
+        {
+            broadcast.Updated = now;
+            broadcast.UpdatedBy = actingEmployeeId;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var groups = await LoadBroadcastGroupsAsync([broadcast.Id], cancellationToken);
+        return Ok(ToBroadcastResponse(broadcast, groups[broadcast.Id]));
+    }
+
+    /// <summary>
+    /// Numbers the enabled broadcasts 1, 2, 3, … in their current order, with <paramref name="broadcast"/> at
+    /// <paramref name="seq"/> when it is enabled. Without <paramref name="seq"/> it keeps its place when
+    /// <paramref name="keepPlace"/>, otherwise it goes last. The legacy page did the same, so the numbers in the
+    /// drop-down stay 1 to n. Only <c>Seq</c> changes on the other rows, not their <c>Updated</c>.
+    /// </summary>
+    private async Task NumberBroadcastsAsync(
+        TblBroadcast broadcast,
+        int? seq,
+        bool keepPlace,
+        CancellationToken cancellationToken)
+    {
+        var others = await _db.TblBroadcasts
+            .Where(b => b.IsEnable == "T" && b.Id != broadcast.Id)
+            .ToListAsync(cancellationToken);
+        var order = others.OrderBy(b => b.Seq ?? int.MaxValue).ThenBy(b => b.Created).ToList();
+
+        if (broadcast.IsEnable == "T")
+        {
+            var place = (broadcast.Seq ?? int.MaxValue, broadcast.Created);
+            var index = seq is not null ? seq.Value - 1
+                : keepPlace ? order.Count(b => (b.Seq ?? int.MaxValue, b.Created).CompareTo(place) < 0)
+                : order.Count;
+            order.Insert(Math.Clamp(index, 0, order.Count), broadcast);
+        }
+
+        for (var i = 0; i < order.Count; i++)
+        {
+            if (order[i].Seq != i + 1)
+            {
+                order[i].Seq = i + 1;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Makes the broadcast's enabled groups exactly <paramref name="groupIds"/>. Rows no longer wanted are deleted,
+    /// as the legacy page did; nothing reads disabled rows. Returns whether anything changed.
+    /// </summary>
+    private bool ReplaceBroadcastGroups(TblBroadcast broadcast, List<int> groupIds, string actingEmployeeId, DateTime now)
+    {
+        var kept = new HashSet<int>();
+        var changed = false;
+        foreach (var row in broadcast.TblBroadcastGroups.ToList())
+        {
+            if (row.IsEnable == "T" && groupIds.Contains(row.GroupId) && kept.Add(row.GroupId))
+            {
+                continue;
+            }
+
+            _db.TblBroadcastGroups.Remove(row);
+            broadcast.TblBroadcastGroups.Remove(row);
+            changed = true;
+        }
+
+        foreach (var groupId in groupIds.Where(g => !kept.Contains(g)))
+        {
+            broadcast.TblBroadcastGroups.Add(NewBroadcastGroup(groupId, actingEmployeeId, now));
+            changed = true;
+        }
+
+        broadcast.HaveGroup = groupIds.Count > 0 ? "T" : "F";
+        return changed;
+    }
+
+    private static TblBroadcastGroup NewBroadcastGroup(int groupId, string actingEmployeeId, DateTime now) => new()
+    {
+        Id = GuidStringValueGenerator.NewId(),
+        GroupId = groupId,
+        IsEnable = "T",
+        Created = now,
+        CreatedBy = actingEmployeeId,
+        Updated = now,
+        UpdatedBy = actingEmployeeId,
+    };
+
+    /// <summary>The broadcasts' enabled groups with their names, by broadcast id, sorted by name.</summary>
+    private async Task<ILookup<string, BroadcastGroupItemResponse>> LoadBroadcastGroupsAsync(
+        List<string> broadcastIds,
+        CancellationToken cancellationToken)
+    {
+        var rows = await (
+            from bg in _db.TblBroadcastGroups.AsNoTracking()
+            join g in _db.TblUserGroups.AsNoTracking() on bg.GroupId equals g.GroupId into userGroups
+            from g in userGroups.DefaultIfEmpty()
+            where broadcastIds.Contains(bg.BroadcastId) && bg.IsEnable == "T"
+            orderby g.GroupName, bg.GroupId
+            select new { bg.BroadcastId, bg.GroupId, Name = g.GroupName, Enable = g.Enable })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .DistinctBy(r => (r.BroadcastId, r.GroupId))
+            .ToLookup(r => r.BroadcastId, r => new BroadcastGroupItemResponse
+            {
+                Id = r.GroupId.ToString(CultureInfo.InvariantCulture),
+                Name = r.Name ?? string.Empty,
+                IsEnable = r.Enable ?? "F",
+            });
+    }
+
+    private void ValidateBroadcastDates(DateOnly? dateStart, DateOnly? dateExpire)
+    {
+        if (dateStart is not null && dateExpire is not null && dateExpire < dateStart)
+        {
+            ModelState.AddModelError(nameof(CreateBroadcastRequest.DateExpire), "dateExpire must not be before dateStart.");
+        }
+    }
+
+    /// <summary>
+    /// The distinct group ids, or null when the caller sent no list. An id that is not a number is reported in
+    /// <see cref="ControllerBase.ModelState"/>.
+    /// </summary>
+    private List<int>? ParseBroadcastGroupIds(List<string?>? groupIds)
+    {
+        if (groupIds is null)
+        {
+            return null;
+        }
+
+        var result = new List<int>();
+        foreach (var groupId in groupIds)
+        {
+            if (int.TryParse(groupId?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                result.Add(id);
+            }
+            else
+            {
+                ModelState.AddModelError(nameof(CreateBroadcastRequest.GroupIds), $"'{groupId}' is not a group id.");
+            }
+        }
+
+        return result.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// A group can be added when <c>GET /ListOfValues/GetEmployeeGroup</c> lists it (enabled, under an enabled main
+    /// group), the groups employees are put in.
+    /// </summary>
+    private async Task ValidateAddedBroadcastGroupsAsync(List<int> groupIds, CancellationToken cancellationToken)
+    {
+        if (groupIds.Count == 0)
+        {
+            return;
+        }
+
+        var selectable = await (
+            from g in _db.TblUserGroups.AsNoTracking()
+            join parent in _db.TblUserGroups.AsNoTracking() on g.RefGroupId equals parent.GroupId
+            where groupIds.Contains(g.GroupId)
+                && g.Enable == "T" && parent.Enable == "T" && parent.RefGroupId == parent.GroupId
+            select g.GroupId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in groupIds.Except(selectable))
+        {
+            ModelState.AddModelError(nameof(CreateBroadcastRequest.GroupIds), $"No enabled group with id '{id}'.");
+        }
+    }
+
+    private static AdminBroadcastResponse ToBroadcastResponse(
+        TblBroadcast broadcast,
+        IEnumerable<BroadcastGroupItemResponse> groups) => new()
+    {
+        Id = broadcast.Id,
+        Seq = broadcast.Seq,
+        TitleTh = broadcast.TitleTh,
+        TitleEn = broadcast.TitleEn,
+        DescriptionTh = broadcast.DescriptionTh,
+        DescriptionEn = broadcast.DescriptionEn,
+        DateStart = DateOnly.FromDateTime(broadcast.DateStart),
+        DateExpire = broadcast.DateExpire is { } expire ? DateOnly.FromDateTime(expire) : null,
+        BroadcastType = broadcast.BroadcastType,
+        Remark = broadcast.Remark,
+        IsEnable = broadcast.IsEnable,
+        Groups = groups.ToList(),
+        Updated = broadcast.Updated,
+    };
+
+    // ----- Secret: read-only views of what was saved in TblService / TblContact / TblActivity -----
+
+    /// <summary>
+    /// คืน <c>TblService</c> ตามที่บันทึกจริง (รวมที่ปิดใช้งาน) แบ่งหน้า ใหม่สุดก่อน สำหรับตรวจข้อมูลแทนการเปิด SSMS
+    /// ทุกคอลัมน์ค่าดิบ และมีชื่อของ id แต่ละตัวคู่กัน ชื่อเป็น null ทั้งที่ id มีค่า = id นั้นไม่มีในตาราง lookup
+    /// </summary>
+    [HttpGet("Secret/Services")]
+    [ProducesResponseType(typeof(PagedEnvelope<SecretServiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetSecretServices(
+        [FromQuery] SecretServiceListRequest request,
+        CancellationToken cancellationToken)
+    {
+        ValidatePaging(request.PageNumber, request.PageSize);
+        ValidateRange(request.From, request.To);
+        if (!TryParseIsEnable(request.IsEnable, out var enable) || !ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var services = _db.TblServices.AsNoTracking();
+        if (enable is not null)
+        {
+            services = services.Where(s => s.IsEnable == enable);
+        }
+
+        if (EmptyToNull(request.Code) is { } code)
+        {
+            services = services.Where(s => s.Code!.Contains(code));
+        }
+
+        if (EmptyToNull(request.CreatedBy) is { } createdBy)
+        {
+            createdBy = createdBy.ToUpperInvariant();
+            services = services.Where(s => s.CreatedBy == createdBy);
+        }
+
+        if (request.From is { } from)
+        {
+            services = services.Where(s => s.Created >= from);
+        }
+
+        if (request.To is { } to)
+        {
+            services = services.Where(s => s.Created <= to);
+        }
+
+        var total = await services.CountAsync(cancellationToken);
+        var skip = (long)(request.PageNumber - 1) * request.PageSize;
+        List<SecretServiceResponse> data = [];
+        if (skip < total)
+        {
+            // Id is the key, so the order is total and a row cannot move between pages.
+            data = await ProjectSecretServices(services.OrderByDescending(s => s.Created).ThenBy(s => s.Id))
+                .Skip((int)skip)
+                .Take(request.PageSize)
+                .ToListAsync(cancellationToken);
+        }
+
+        return Ok(SecretPage(data, total, request.PageNumber, request.PageSize));
+    }
+
+    /// <summary>
+    /// คืน <c>TblContact</c> (สายที่รับ หนึ่งแถวต่อสาย) ตามที่บันทึกจริง แบ่งหน้า <c>ContactStart</c> ใหม่สุดก่อน
+    /// พร้อมชื่อประเภท ช่องทาง ภูมิภาค และผู้รับสาย
+    /// </summary>
+    [HttpGet("Secret/Contacts")]
+    [ProducesResponseType(typeof(PagedEnvelope<SecretContactResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetSecretContacts(
+        [FromQuery] SecretContactListRequest request,
+        CancellationToken cancellationToken)
+    {
+        ValidatePaging(request.PageNumber, request.PageSize);
+        ValidateRange(request.From, request.To);
+        var isService = EmptyToNull(request.IsService)?.ToUpperInvariant();
+        if (isService is not (null or "T" or "F"))
+        {
+            ModelState.AddModelError(nameof(request.IsService), "isService must be 'T' or 'F'.");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var contacts = _db.TblContacts.AsNoTracking();
+        if (EmptyToNull(request.Id) is { } id)
+        {
+            contacts = contacts.Where(c => c.Id == id);
+        }
+
+        if (EmptyToNull(request.CreatedBy) is { } createdBy)
+        {
+            createdBy = createdBy.ToUpperInvariant();
+            contacts = contacts.Where(c => c.CreatedBy == createdBy);
+        }
+
+        if (isService is not null)
+        {
+            contacts = contacts.Where(c => c.IsService == isService);
+        }
+
+        if (request.From is { } from)
+        {
+            contacts = contacts.Where(c => c.ContactStart >= from);
+        }
+
+        if (request.To is { } to)
+        {
+            contacts = contacts.Where(c => c.ContactStart <= to);
+        }
+
+        var total = await contacts.CountAsync(cancellationToken);
+        var skip = (long)(request.PageNumber - 1) * request.PageSize;
+        List<SecretContactResponse> data = [];
+        if (skip < total)
+        {
+            data = await ProjectSecretContacts(contacts.OrderByDescending(c => c.ContactStart).ThenBy(c => c.Id))
+                .Skip((int)skip)
+                .Take(request.PageSize)
+                .ToListAsync(cancellationToken);
+        }
+
+        return Ok(SecretPage(data, total, request.PageNumber, request.PageSize));
+    }
+
+    /// <summary>
+    /// คืนเรื่องเดียวตาม <c>id</c> หรือเลขเรื่อง <c>code</c> (ส่งอย่างใดอย่างหนึ่ง) รวมที่ปิดใช้งาน พร้อม
+    /// <c>TblActivity</c> ทุก Line (รวมที่ลบแล้ว) และ <c>TblContact</c> ทุกแถวที่เรื่องหรือ activity ชี้ไป
+    /// </summary>
+    [HttpGet("Secret/Service")]
+    [ProducesResponseType(typeof(SecretServiceDetailResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetSecretService(
+        [FromQuery] string? id,
+        [FromQuery] string? code,
+        CancellationToken cancellationToken)
+    {
+        // Ids are stored in upper case and the DB collation is case-sensitive.
+        var serviceId = EmptyToNull(id)?.ToUpperInvariant();
+        var serviceCode = EmptyToNull(code);
+        if ((serviceId is null) == (serviceCode is null))
+        {
+            ModelState.AddModelError(nameof(id), "Send either id or code.");
+            return ValidationProblem(ModelState);
+        }
+
+        var services = _db.TblServices.AsNoTracking();
+        services = serviceId is not null
+            ? services.Where(s => s.Id == serviceId)
+            : services.Where(s => s.Code == serviceCode);
+
+        // Code is not unique in the schema: should it repeat, the latest service is shown.
+        var service = await ProjectSecretServices(services.OrderByDescending(s => s.Created).ThenBy(s => s.Id))
+            .FirstOrDefaultAsync(cancellationToken);
+        if (service is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลเรื่อง"));
+        }
+
+        var activities = await (
+            from a in _db.TblActivities.AsNoTracking()
+            where a.ServiceId == service.Id
+            orderby a.Line, a.Created
+            select new SecretActivityResponse
+            {
+                Id = a.Id,
+                ServiceId = a.ServiceId,
+                Line = a.Line,
+                Code = a.Code,
+                ContactId = a.ContactId,
+                ContactDetail = _db.TblContacts
+                    .Where(c => c.Id == a.ContactId).Select(c => c.ContactDetail).FirstOrDefault(),
+                CategoryId = a.CategoryId,
+                CategoryName = _db.TblCategories
+                    .Where(c => c.Id == a.CategoryId).Select(c => c.NameTh).FirstOrDefault(),
+                StatusId = a.StatusId,
+                StatusName = _db.TblStatuses
+                    .Where(s => s.Id == a.StatusId).Select(s => s.NameTh).FirstOrDefault(),
+                StatusIsType = _db.TblStatuses
+                    .Where(s => s.Id == a.StatusId).Select(s => s.IsType).FirstOrDefault(),
+                DateOpened = a.DateOpened,
+                DateClosed = a.DateClosed,
+                Summary = a.Summary,
+                Detail = a.Detail,
+                FileName = a.FileName,
+                HasAttachment = a.Attachment != null,
+                OwnerId = a.OwnerId,
+                OwnerName = _db.TblEmployees.Where(e => e.Id == a.OwnerId)
+                    .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                    .FirstOrDefault(),
+                GroupId = a.GroupId,
+                GroupName = _db.TblUserGroups.Where(g => g.GroupId.ToString() == a.GroupId)
+                    .Select(g => g.GroupName).FirstOrDefault(),
+                IsReceived = a.IsReceived,
+                IsEnable = a.IsEnable,
+                CreatedBy = a.CreatedBy,
+                CreatedByName = _db.TblEmployees.Where(e => e.Id == a.CreatedBy)
+                    .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                    .FirstOrDefault(),
+                Created = a.Created,
+                UpdatedBy = a.UpdatedBy,
+                UpdatedByName = _db.TblEmployees.Where(e => e.Id == a.UpdatedBy)
+                    .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                    .FirstOrDefault(),
+                Updated = a.Updated,
+            }).ToListAsync(cancellationToken);
+
+        // The call is on TblActivity.ContactId. TblService.ContactId is a uniqueidentifier that nothing writes yet;
+        // TblContact.ID is text, so try both spellings of the Guid.
+        var contactIds = activities
+            .Select(a => a.ContactId)
+            .OfType<string>()
+            .Where(c => c.Length > 0)
+            .ToHashSet(StringComparer.Ordinal);
+        if (service.ContactId is { } serviceContactId)
+        {
+            contactIds.Add(serviceContactId.ToString("N").ToUpperInvariant());
+            contactIds.Add(serviceContactId.ToString("D").ToUpperInvariant());
+        }
+
+        List<SecretContactResponse> contacts = [];
+        if (contactIds.Count > 0)
+        {
+            contacts = await ProjectSecretContacts(_db.TblContacts.AsNoTracking()
+                    .Where(c => contactIds.Contains(c.Id!))
+                    .OrderByDescending(c => c.ContactStart)
+                    .ThenBy(c => c.Id))
+                .ToListAsync(cancellationToken);
+        }
+
+        return Ok(new SecretServiceDetailResponse
+        {
+            Service = service,
+            Contacts = contacts,
+            Activities = activities,
+        });
+    }
+
+    /// <summary>
+    /// Every TblService column and the name behind each id, in one query. None of these columns has an FK, hence
+    /// the subqueries; TblAccount.Id has legacy duplicates, so FirstOrDefault() picks one of them.
+    /// </summary>
+    private IQueryable<SecretServiceResponse> ProjectSecretServices(IQueryable<TblService> services) =>
+        from s in services
+        select new SecretServiceResponse
+        {
+            Id = s.Id,
+            Code = s.Code,
+            CategoryId = s.CategoryId,
+            CategoryName = _db.TblCategories.Where(c => c.Id == s.CategoryId).Select(c => c.NameTh).FirstOrDefault(),
+            ServiceTitleId = s.ServiceTitleId,
+            ServiceTitleText = _db.TblServiceTitles
+                .Where(t => t.Id.ToString() == s.ServiceTitleId).Select(t => t.ServiceTitleText).FirstOrDefault(),
+            StatusId = s.StatusId,
+            StatusName = _db.TblStatuses.Where(t => t.Id == s.StatusId).Select(t => t.NameTh).FirstOrDefault(),
+            StatusIsType = _db.TblStatuses.Where(t => t.Id == s.StatusId).Select(t => t.IsType).FirstOrDefault(),
+            OwnerId = s.OwnerId,
+            OwnerName = _db.TblEmployees.Where(e => e.Id == s.OwnerId)
+                .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                .FirstOrDefault(),
+            ChannelIncomingId = s.ChannelIncomingId,
+            ChannelIncomingName = _db.TblChannels
+                .Where(c => c.Id == s.ChannelIncomingId).Select(c => c.NameTh).FirstOrDefault(),
+            ChannelOutgoingId = s.ChannelOutgoingId,
+            ChannelOutgoingName = _db.TblChannels
+                .Where(c => c.Id == s.ChannelOutgoingId).Select(c => c.NameTh).FirstOrDefault(),
+            CallBack = s.CallBack,
+            AccountId = s.AccountId,
+            AccountName = _db.TblAccounts.Where(a => a.Id == s.AccountId)
+                .Select(a => (a.SalutationTh ?? "") + (a.FirstnameTh ?? "") + " " + (a.LastnameTh ?? ""))
+                .FirstOrDefault(),
+            Summary = s.Summary,
+            Detail = s.Detail,
+            ServiceArea = s.ServiceArea,
+            OrganizationId = s.OrganizationId,
+            OrganizationName = _db.TblOrganizations
+                .Where(o => o.Id == s.OrganizationId).Select(o => o.NameTh).FirstOrDefault(),
+            ServiceReference = s.ServiceReference,
+            ServiceReferenceName = _db.TblReferences
+                .Where(r => r.Id == s.ServiceReference).Select(r => r.NameTh).FirstOrDefault(),
+            ServiceReferenceLink = s.ServiceReferenceLink,
+            AreaId = s.AreaId,
+            AreaName = _db.TblAreas.Where(a => a.Id == s.AreaId).Select(a => a.NameTh).FirstOrDefault(),
+            Remark = s.Remark,
+            LevelSeverityId = s.LevelSeverityId,
+            LevelSeverityName = _db.TblLevels
+                .Where(l => l.Id == s.LevelSeverityId).Select(l => l.NameTh).FirstOrDefault(),
+            LevelPriorityId = s.LevelPriorityId,
+            LevelPriorityName = _db.TblLevels
+                .Where(l => l.Id == s.LevelPriorityId).Select(l => l.NameTh).FirstOrDefault(),
+            LevelSecretId = s.LevelSecretId,
+            LevelSecretName = _db.TblLevels
+                .Where(l => l.Id == s.LevelSecretId).Select(l => l.NameTh).FirstOrDefault(),
+            ContactId = s.ContactId,
+            IsEnable = s.IsEnable,
+            DateOpened = s.DateOpened,
+            DateClosed = s.DateClosed,
+            OnScene = s.OnScene,
+            CreatedBy = s.CreatedBy,
+            CreatedByName = _db.TblEmployees.Where(e => e.Id == s.CreatedBy)
+                .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                .FirstOrDefault(),
+            Created = s.Created,
+            UpdatedBy = s.UpdatedBy,
+            UpdatedByName = _db.TblEmployees.Where(e => e.Id == s.UpdatedBy)
+                .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                .FirstOrDefault(),
+            Updated = s.Updated,
+        };
+
+    /// <summary>Every TblContact column and the name behind each id, in one query.</summary>
+    private IQueryable<SecretContactResponse> ProjectSecretContacts(IQueryable<TblContact> contacts) =>
+        from c in contacts
+        select new SecretContactResponse
+        {
+            Id = c.Id,
+            ContactDetail = c.ContactDetail,
+            CategoryId = c.CategoryId,
+            CategoryName = _db.TblCategories.Where(t => t.Id == c.CategoryId).Select(t => t.NameTh).FirstOrDefault(),
+            ChannelId = c.ChannelId,
+            ChannelName = _db.TblChannels.Where(t => t.Id == c.ChannelId).Select(t => t.NameTh).FirstOrDefault(),
+            RegionId = c.RegionId,
+            RegionName = _db.TblRegions.Where(r => r.Id == c.RegionId).Select(r => r.RegionName).FirstOrDefault(),
+            MenuIvr = c.MenuIvr,
+            IsService = c.IsService,
+            ContactStart = c.ContactStart,
+            ContactEnd = c.ContactEnd,
+            CreatedBy = c.CreatedBy,
+            CreatedByName = _db.TblEmployees.Where(e => e.Id == c.CreatedBy)
+                .Select(e => (e.SalutationTh ?? "") + (e.FirstnameTh ?? "") + " " + (e.LastnameTh ?? ""))
+                .FirstOrDefault(),
+        };
+
+    private void ValidatePaging(int pageNumber, int pageSize)
+    {
+        if (pageNumber < 1)
+        {
+            ModelState.AddModelError("PageNumber", "PageNumber must be 1 or greater.");
+        }
+
+        if (pageSize is < 1 or > MaxPageSize)
+        {
+            ModelState.AddModelError("PageSize", $"PageSize must be between 1 and {MaxPageSize}.");
+        }
+    }
+
+    private void ValidateRange(DateTime? from, DateTime? to)
+    {
+        if (from > to)
+        {
+            ModelState.AddModelError("From", "From must not be after To.");
+        }
+    }
+
+    private static PagedEnvelope<T> SecretPage<T>(List<T> data, int total, int pageNumber, int pageSize) => new()
+    {
+        Message = total == 0 ? "ไม่พบข้อมูล" : $"พบข้อมูล {total} รายการ",
+        Data = data,
+        Meta = new PagedMeta
+        {
+            Pagination = new PaginationMeta
+            {
+                CurrentPage = pageNumber,
+                PerPage = pageSize,
+                Total = total,
+                TotalPages = (int)Math.Ceiling(total / (double)pageSize),
+            },
+        },
+    };
+
+    private static string? EmptyToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    // Created/Updated of TblGender, TblChannel and TblOrganization are text that the legacy application parses
+    // month first.
     private static string LegacyNow() =>
         DateTime.Now.ToString(UserManagementController.LegacyDateFormat, CultureInfo.InvariantCulture);
 

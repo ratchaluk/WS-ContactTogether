@@ -1,4 +1,7 @@
-# Report API (`/Report/GetReport01`–`07`) สำหรับ Frontend
+# Report API (`/Report/GetReport01`–`08`) สำหรับ Frontend
+
+> **อัปเดต 3 ธ.ค. 2569:** เพิ่มรายงาน 08 และ field `title`, `aRegion` ในแถวของรายงาน 01/07/08
+> รายละเอียดเฉพาะสามตัวนี้อยู่ที่ [GetReport01-07-08.md](GetReport01-07-08.md)
 
 เอกสารนี้อธิบาย payload และวิธีเรียกรายงานทั้ง 7 ตัวของ `ReportController` ทุกตัวเป็น `POST` ที่รับ
 JSON ช่วงวันที่ และตอบกลับเป็นข้อมูลแบบแบ่งหน้า (paged) ในรูปแบบเดียวกัน
@@ -19,6 +22,7 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
 | `POST /Report/GetReport05` | จำนวน contact ต่อวัน ของทีม Claim | – | `ClaimDailyRow` | `contact_date` |
 | `POST /Report/GetReport06` | จำนวน contact ต่อวัน ของเจ้าหน้าที่ที่ไม่ใช่ทีม Claim | – | `NonServiceDailyRow` | `contact_Date` |
 | `POST /Report/GetReport07` | SR ของประเภทบริการที่เลือก | `p_Service` | `ServiceRequestRow` | `code` |
+| `POST /Report/GetReport08` | SR ของหัวข้อเรื่องที่เลือก (ยังไม่มี export) | `p_ServiceTitle` | `ServiceRequestRow` | `code` |
 
 ข้อมูลทั่วไป:
 
@@ -111,8 +115,11 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
 |---|---|---|
 | `p_Service` | ✅ | `TblCategory.Id` ของประเภทบริการระดับบนสุด (Q&A, Claim, …) ตัวอย่างข้างบนคือ Q&A |
 
-> ยังไม่มี endpoint สำหรับดึงรายการหน่วยงานหรือประเภทบริการมาทำ drop-down
-> (`ListOfValues` มีแค่ `channels`) ระหว่างนี้ให้ขอ id จากทีม backend
+**รายงาน 08** (หัวข้อเรื่อง) ส่ง `p_ServiceTitle` = `id` จาก `GET /ListOfValues/GetServiceTitle` (GUID มีขีด)
+ดู [GetReport01-07-08.md](GetReport01-07-08.md#34-รายงาน-08-p_servicetitle-ใหม่)
+
+> id สำหรับ drop-down: หน่วยงานจาก `GET /ListOfValues/GetOrganization`, ประเภทบริการจาก `GET /ListOfValues/GetCategory`
+> (กรอง `categoryType === "SERVICE"`), หัวข้อเรื่องจาก `GET /ListOfValues/GetServiceTitle`
 
 ---
 
@@ -150,12 +157,16 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
 
 ### 3.2 แถวของแต่ละรายงาน
 
-#### `ServiceRequestRow` — รายงาน 01, 07
+#### `ServiceRequestRow` — รายงาน 01, 07, 08
+
+`title` (หัวข้อเรื่อง) และ `aRegion` (ภูมิภาคของ `aNumber`) เพิ่มมาเมื่อ 3 ธ.ค. รายงาน 07 ยังเป็น `null` ทั้งคู่
+ดู [GetReport01-07-08.md ข้อ 1](GetReport01-07-08.md#1-มีอะไรเปลี่ยน)
 
 ```json
 {
   "code": "SR-SAMPLE-0001",
   "summary": "สอบถามสิทธิ์",
+  "title": "สังคมและสวัสดิการ",
   "detail": "รายละเอียดเรื่อง",
   "srReferenceLink": null,
   "srOpened": "2026-07-01T08:15:00",
@@ -163,6 +174,7 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
   "srRequireCallBack": "Y",
   "created": "2026-07-01T08:15:30",
   "aNumber": "08xxxxxxxx",
+  "aRegion": "มือถือ",
   "channelName": "โทรศัพท์",
   "srTypeName": "Q&A",
   "srReference": "",
@@ -287,7 +299,7 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
 
 | HTTP | เมื่อไร | Body |
 |---|---|---|
-| 400 | ข้อมูลไม่ถูก: ไม่ส่งวันที่, รูปแบบผิด, start > finish, pageNumber/pageSize ผิด, ไม่ส่ง `p_Service` (รายงาน 07), JSON พัง | ProblemDetails (ด้านล่าง) |
+| 400 | ข้อมูลไม่ถูก: ไม่ส่งวันที่, รูปแบบผิด, start > finish, pageNumber/pageSize ผิด, ไม่ส่ง `p_Service` (รายงาน 07) หรือ `p_ServiceTitle` (รายงาน 08), JSON พัง | ProblemDetails (ด้านล่าง) |
 | 401 / 403 | (หลังเปิด `[Authorize]`) ไม่มี token, token หมดอายุ, ไม่มีสิทธิ์ | ว่าง |
 | 500 | ระบบผิดพลาด | `{ "statusCode": 500, "message": "เกิดข้อผิดพลาดภายในระบบ" }` |
 
@@ -307,7 +319,7 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
 
 - ข้อความใน `errors` เป็นภาษาไทย แสดงผู้ใช้ได้
 - ปัญหาวันที่ **ทุกแบบ** (รวมถึง `p_Finish` ผิด) อยู่ใต้ key `P_Start` → ให้แสดงข้อความรวมของช่วงวันที่ อย่าผูกกับช่องใดช่องหนึ่ง
-- key อื่นที่เป็นไปได้: `PageNumber`, `PageSize`, `P_Service`, `format` (export)
+- key อื่นที่เป็นไปได้: `PageNumber`, `PageSize`, `P_Service`, `P_ServiceTitle`, `format` (export)
 - ถ้า JSON พังหรือชนิดข้อมูลผิด (เช่น `pageNumber: "abc"`) ข้อความจะเป็นภาษาอังกฤษจาก framework และ key จะเป็นแบบ `$.pageNumber`
 
 ข้อความ validation ที่เป็นไปได้:
@@ -321,6 +333,7 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
 | `PageNumber ต้องมากกว่าหรือเท่ากับ 1` |
 | `PageSize ต้องอยู่ระหว่าง 1 ถึง 200` |
 | `กรุณาระบุ P_Service` (รายงาน 07) |
+| `กรุณาระบุ P_ServiceTitle` (รายงาน 08) |
 
 ---
 
@@ -338,6 +351,7 @@ export interface ReportRequest {
 }
 export interface Report04Request extends ReportRequest { p_MainOrg?: string; p_SubOrg?: string; }
 export interface Report07Request extends ReportRequest { p_Service: string; }
+export interface Report08Request extends ReportRequest { p_ServiceTitle: string; } // id จาก GetServiceTitle
 
 export interface PagedEnvelope<T> {
   status: "success";
@@ -369,8 +383,10 @@ interface SrBase {
   contactName: string | null;
 }
 
-/** รายงาน 01, 07 */
+/** รายงาน 01, 07, 08 */
 export interface ServiceRequestRow extends SrBase {
+  title: string | null;   // หัวข้อเรื่อง (null เสมอในรายงาน 07)
+  aRegion: string | null; // ภูมิภาคของ aNumber (null เสมอในรายงาน 07)
   createdUName: string | null;
   createrName: string | null;
   ownerUName: string | null;
@@ -423,6 +439,7 @@ export interface ReportMap {
   "05": { req: ReportRequest;   row: ClaimDailyRow };
   "06": { req: ReportRequest;   row: NonServiceDailyRow };
   "07": { req: Report07Request; row: ServiceRequestRow };
+  "08": { req: Report08Request; row: ServiceRequestRow };
 }
 ```
 
@@ -503,6 +520,9 @@ result.message;                      // "พบข้อมูล 135 ราย�
 **ใช้กับ MUI DataGrid แบบแบ่งหน้าฝั่ง server**: DataGrid นับหน้าจาก `0` แต่ API นับจาก `1`
 
 ```tsx
+const { page, pageSize } = paginationModel;
+const rows = result.data.map((r, i) => ({ ...r, _rowId: page * pageSize + i }));
+
 <DataGrid
   rows={rows}
   rowCount={total}                         // meta.pagination.total
@@ -510,7 +530,7 @@ result.message;                      // "พบข้อมูล 135 ราย�
   paginationModel={paginationModel}        // { page: 0, pageSize: 20 }
   onPaginationModelChange={setPaginationModel}
   pageSizeOptions={[20, 50, 100, 200]}     // ไม่เกิน 200
-  getRowId={(r) => `${r.code}-${r.aNumber}`} // SR เดียวอาจมีหลายแถว ใช้ code อย่างเดียวไม่ได้
+  getRowId={(r) => r._rowId}               // ลำดับแถว: code และ code+aNumber ซ้ำได้ (GetReport01-07-08.md ข้อ 4.2)
 />
 
 // ตอนเรียก API
@@ -541,7 +561,7 @@ curl -X POST http://localhost:5018/Report/GetReport01 \
 3. ใช้ชื่อ field ของรายงาน 01/07 กับรายงาน 02/03/04 (เช่น `createrName` ≠ `creatorName`)
 4. ใช้ key ของรายงาน 05 กับรายงาน 06 (`bad_signal` ≠ `bad_Signal`)
 5. คิดว่า "ไม่พบข้อมูล" เป็น error (จริง ๆ เป็น 200 และ `data: []`)
-6. ใช้ `code` เป็น row id ในรายงาน SR (ซ้ำได้)
+6. ใช้ `code` หรือ `code`+`aNumber` เป็น row id ในรายงาน SR (ซ้ำได้ทั้งคู่)
 7. Export แล้วไม่ได้ตั้ง `proxyTimeout` ใน Next.js (ไฟล์ใหญ่ดาวน์โหลดไม่สำเร็จ)
 
 ---

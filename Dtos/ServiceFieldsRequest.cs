@@ -48,7 +48,10 @@ public abstract class ServiceFieldsRequest
     [MaxLength(2000)]
     public string? ServiceArea { get; set; }
 
-    /// <summary><c>TblOrganization.Id</c>.</summary>
+    /// <summary>
+    /// <c>TblOrganization.Id</c> of an enabled organization. <c>UpdateService</c> also accepts the service's current
+    /// one, even if it has been disabled since.
+    /// </summary>
     [MaxLength(200)]
     public string? OrganizationId { get; set; }
 

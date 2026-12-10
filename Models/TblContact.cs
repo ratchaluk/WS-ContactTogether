@@ -22,4 +22,6 @@ public partial class TblContact
     public DateTime? ContactEnd { get; set; }
 
     public Guid? RegionId { get; set; }
+
+    public string? IsService { get; set; }
 }

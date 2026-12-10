@@ -66,7 +66,7 @@
   หรือไม่ส่ง `ownerId`) = `"T"` รับแล้ว, มอบให้คนอื่น = `"F"` รอการตอบรับ ผู้รับจะรับงานเมื่อเปิดดูเรื่อง
   ([ReceiveService.md](ReceiveService.md))
 - **`categoryId`: ต้องเป็นประเภทการดำเนินการ (`TblCategory` ชุด `ACTIVITY`) ที่เปิดใช้งาน** ไม่งั้นได้ 400
-  ดึงรายการจาก `GET /ListOfValues/GetServiceType` แล้วกรอง `categoryType === "ACTIVITY"` (ตอนนี้มี 12 รายการ เช่น
+  ดึงรายการจาก `GET /ListOfValues/GetCategory` แล้วกรอง `categoryType === "ACTIVITY"` (ตอนนี้มี 12 รายการ เช่น
   Call - Inbound, Call - Outbound, Email-Outbound, Follow Up, Q&A, Other ทั้งหมดเป็นชั้นเดียว)
   - **ไม่ส่ง** = ใช้ประเภท ACTIVITY ที่ตั้งเป็นค่าเริ่มต้น (`IsDefault = 'T'`) แต่**ตอนนี้ยังไม่มีแถวไหนเป็นค่าเริ่มต้น**
     ไม่ส่งจึงได้ 400 `errors.CategoryId` ("No default ACTIVITY category; send a CategoryId.") ให้ถือว่าเป็นช่องบังคับไปก่อน
@@ -255,7 +255,7 @@ export async function addServiceOperation(
 // ฟอร์มเพิ่มการดำเนินการ
 const statuses = await fetchActivityStatuses({ token }); // GET /ListOfValues/GetStatusByStatusTypeActivity
 const defaultStatus = statuses.find((s) => s.isDefault === "T");
-const categories = (await fetchServiceTypes({ token }))   // GET /ListOfValues/GetServiceType
+const categories = (await fetchCategories({ token }))     // GET /ListOfValues/GetCategory
   .filter((c) => c.categoryType === "ACTIVITY");
 
 // contactId (บังคับ): สายที่กำลังรับ ไม่งั้นใช้ของงานเดิมในเรื่อง (ข้อ 2.4)

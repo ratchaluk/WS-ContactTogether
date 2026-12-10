@@ -249,7 +249,9 @@ public partial class ApplicationDbContext : DbContext
             entity.ToTable("TblBroadcast");
 
             entity.Property(e => e.Id).HasMaxLength(50);
-            entity.Property(e => e.BroadcastType).HasMaxLength(50);
+            entity.Property(e => e.BroadcastType)
+                .HasMaxLength(50)
+                .IsUnicode(false);
             entity.Property(e => e.CreatedBy).HasMaxLength(100);
             entity.Property(e => e.HaveGroup).HasMaxLength(10);
             entity.Property(e => e.IsEnable).HasMaxLength(10);
@@ -329,6 +331,9 @@ public partial class ApplicationDbContext : DbContext
                 .HasMaxLength(50)
                 .IsUnicode(false)
                 .HasColumnName("ID");
+            entity.Property(e => e.IsService)
+                .HasMaxLength(1)
+                .IsUnicode(false);
             entity.Property(e => e.MenuIvr)
                 .HasMaxLength(50)
                 .IsUnicode(false)
