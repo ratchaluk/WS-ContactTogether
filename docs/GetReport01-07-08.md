@@ -89,7 +89,7 @@ field อื่นเหมือนเดิมทุกตัว frontend ท�
 |---|---|---|
 | `p_Service` | ✅ | `TblCategory.Id` ของประเภทบริการ เทียบกับประเภทของ SR **ตรงตัว** (ตัวอย่างคือ Q&A) |
 
-- เอา id จาก `GET /ListOfValues/GetCategory` (ชื่อเดิม `GetServiceType`) เลือกเฉพาะ `categoryType === "SERVICE"`
+- เอา id จาก `GET /ListOfValues/GetCategory` (ชื่อเดิม `GetServiceType` ลบแล้วเมื่อ 10 ธ.ค. 2026) เลือกเฉพาะ `categoryType === "SERVICE"`
   ที่เป็น**ระดับบนสุด** (`refId === id`) เช่น Q&A, Claim, Literature, Contact Info
 - ส่ง id ของประเภทย่อยได้ แต่จะได้เฉพาะ SR ที่บันทึกด้วยประเภทย่อยนั้นพอดี ไม่รวมประเภทอื่นใต้มัน
 - ตัวพิมพ์เล็ก/ใหญ่ไม่มีผล (backend แปลงเป็นตัวใหญ่ให้)
