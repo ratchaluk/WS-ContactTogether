@@ -281,7 +281,8 @@ channel, owner, category, status, severity/priority/secrecy levels, area, organi
 declares it from before the DB had the PK, which is now redundant but harmless; `Line` numbers the rows of one service from 1; `ContactId` → `TblContact` holds the caller's number,
 which the reports and the legacy application read, so `AddNewService` (for Line 1) and `AddNewServiceOperations`
 require an existing one; the legacy application filled it from the session). `TblReOpenService` logs reopenings
-(`ServiceId` + `Line`, written by `UpdateService`; the older `TblReopenedLog`, composite key `SrId` +
+(`ServiceId` + `Line`, written by `UpdateService`, which answers 403 when the service closed more than 60 minutes
+ago and the token's `role` is not System Admin, Supervisor or Super User by `TblRole.NameEn`; the older `TblReopenedLog`, composite key `SrId` +
 `Line`, is unused). `TblContact` is the call log: one row per call, written by `POST /Contact/AddNewContact` when the
 agent confirms the call page (before searching or opening a service, never at open-service time; see
 [docs/AddNewContact.md](docs/AddNewContact.md)); reports 05/06 count its rows by the date of `ContactStart` (when the
