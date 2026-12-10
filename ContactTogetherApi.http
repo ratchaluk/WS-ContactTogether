@@ -114,8 +114,10 @@ GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetStatus
 Authorization: Bearer {{token}}
 
 ###
-# List of values - enabled channels as { id, nameTh }
-GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetServiceType
+# Enabled categories (TblCategory), all three sets mixed: [{ id, refId, nameTh, nameEn, categoryType }].
+# Filter categoryType (SERVICE / CONTACT / ACTIVITY) on the client. /ListOfValues/GetServiceType is the old
+# name of the same endpoint, kept until the frontend has moved.
+GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetCategory
 Authorization: Bearer {{token}}
 
 ###
@@ -130,7 +132,7 @@ Authorization: Bearer {{token}}
 
 # Region of a phone number - { regionId, regionName } by its first 3 digits in TblPhoneRegion; numbers starting
 # 033/06/08/09 = มือถือ. Length is not checked. Dashes, spaces and +66 (send it as %2B66) are accepted. 404 = no region, 400 = blank.
-GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetRegionByPhoneNo?phoneNo=021234567
+GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetRegionByPhoneNo?phoneNo=007123456
 Authorization: Bearer {{token}}
 
 ###
@@ -392,6 +394,131 @@ Content-Type: application/json
 
 # Delete a category - disables it, the row is kept. 409 with enabled sub-categories, and for Call - Inbound.
 DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteServiceType?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# Organization management for the admin page, see docs/Organization.md. Paged (PagedEnvelope), disabled rows
+# included, grouped by ministry. Optional: search (part of the name), refId (a ministry and its departments),
+# isEnable=T/F, pageNumber (from 1), pageSize (1-100, default 20). The drop-downs keep using /ListOfValues/GetOrganization.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetOrganization?search=กรม&pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+# Add an organization - without refId it is a main organization (กระทรวง); otherwise a sub-organization (กรม)
+# under an enabled main one (two levels). The refId below is กระทรวงการต่างประเทศ.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddOrganization
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "refId": "00D1DA8C956043D5AD9B38299566A7F0",
+  "nameTh": "ทดสอบ API",
+  "nameEn": null,
+  "remark": null,
+  "isDefault": "F"
+}
+
+###
+
+# Update an organization - nameTh, isDefault and isEnable are required; remark left out or null is kept, "" clears it.
+# refId cannot change. isEnable F on a main organization disables its sub-organizations too. 409 when enabling a
+# sub-organization whose main organization is disabled.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateOrganization?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": null,
+  "isDefault": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete an organization - disables it, the row is kept, even when services or employees use it.
+# A main organization's enabled sub-organizations are disabled with it (enabling it again does not bring them back).
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteOrganization?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# Broadcast management - every broadcast (TblBroadcast) with its groups, disabled ones included: the enabled ones
+# by seq, then the disabled ones, latest change first. isEnable=T/F filters. Descriptions are HTML. Not paged.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetBroadcast
+Authorization: Bearer {{token}}
+
+###
+
+# Add a broadcast - enabled. seq left out (or larger than the count) puts it last, otherwise the others move down.
+# groupIds left out or [] = everyone; otherwise GroupIds as GET /ListOfValues/GetEmployeeGroup lists them.
+# Dates are yyyy-MM-dd, dateExpire is the last day shown (null = no end). titleEn/descriptionEn default to Thai.
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddBroadcast
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "seq": 1,
+  "titleTh": "ทดสอบประกาศ",
+  "titleEn": null,
+  "descriptionTh": "<p>ทดสอบ <strong>ระบบ</strong></p>",
+  "descriptionEn": null,
+  "dateStart": "2026-12-09",
+  "dateExpire": "2026-12-31",
+  "remark": null,
+  "groupIds": []
+}
+
+###
+
+# Update a broadcast - replaces every field; isEnable is required. Left out or null keeps: seq (its place),
+# groupIds, broadcastType and remark ("" clears those two). isEnable F leaves the order like DeleteBroadcast.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateBroadcast?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "titleTh": "ทดสอบประกาศ",
+  "descriptionTh": "<p>ทดสอบ</p>",
+  "dateStart": "2026-12-09",
+  "dateExpire": "2026-12-31",
+  "isEnable": "T",
+  "groupIds": ["21"]
+}
+
+###
+
+# Delete a broadcast - disables it (the row and its groups are kept); the enabled ones after it move up.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteBroadcast?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# Secret - TblService rows as stored (disabled ones included), latest Created first, with the name behind each id.
+# Filters: code (part of), createdBy (employee id), from/to (Created, Thai local time, both included), isEnable=T/F.
+GET {{ContactTogetherApi_HostAddress}}/Admin/Secret/Services?pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+# Secret - TblContact rows (one per call) as stored, latest ContactStart first, with category/channel/region/agent
+# names. Filters: id, createdBy, from/to (ContactStart), isService=T/F.
+GET {{ContactTogetherApi_HostAddress}}/Admin/Secret/Contacts?from=2026-12-01T00:00:00&pageNumber=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+
+# Secret - one service by code or id (send one of them) with every TblActivity line and the TblContact rows they use.
+GET {{ContactTogetherApi_HostAddress}}/Admin/Secret/Service?code=69120900001
+Authorization: Bearer {{token}}
+
+###
+
+# The caller's broadcasts for the top bar - enabled, today between dateStart and dateExpire (both included), and
+# either for everyone or for a group the caller is in. By seq. isNew = the first 4 days. [] when there is none.
+GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetBroadcast
 Authorization: Bearer {{token}}
 
 ###

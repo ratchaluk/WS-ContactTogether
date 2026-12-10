@@ -17,7 +17,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` �
 | แก้ไข / เปิดกลับ | `PUT UpdateServiceType?id=` | 200 `AdminServiceType` |
 | ลบ (ปิดใช้งาน) | `DELETE DeleteServiceType?id=` | 200 `AdminServiceType` |
 
-**drop-down ใช้ `GET /ListOfValues/GetServiceType` และ `GetContactType` เหมือนเดิมทุกอย่าง** ใช้ `/Admin/GetServiceType`
+**drop-down ใช้ `GET /ListOfValues/GetCategory` (ชื่อเดิม `GetServiceType` ยังเรียกได้ชั่วคราว) และ `GetContactType`** ใช้ `/Admin/GetServiceType`
 เฉพาะหน้าจัดการ เพราะมีแถวที่ปิดแล้วปนอยู่
 
 ### 3 ชุด (`categoryType`)
@@ -161,4 +161,4 @@ export const deleteServiceType = (id: string) =>
   call<AdminServiceType>('DELETE', `DeleteServiceType?id=${encodeURIComponent(id)}`);
 ```
 
-หลังเพิ่ม/แก้/ลบ ให้เรียก `loadLookup('GetServiceType', true)` และถ้าเป็นชุด `CONTACT` เรียก `loadLookup('GetContactType', true)` ด้วย
+หลังเพิ่ม/แก้/ลบ ให้เรียก `loadLookup('GetCategory', true)` และถ้าเป็นชุด `CONTACT` เรียก `loadLookup('GetContactType', true)` ด้วย

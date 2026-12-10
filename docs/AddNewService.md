@@ -35,7 +35,7 @@
 | `serviceTitleId` **(บังคับ)** | 50 | หัวข้อเรื่อง | `id` จาก `GET /ListOfValues/GetServiceTitle` ตัวพิมพ์เล็กหรือใหญ่ก็ได้ |
 | `contactId` **(บังคับ)** | 50 | การรับสายที่เปิดเรื่องนี้ (`TblContact`) **ไม่ได้เก็บใน `TblService`** แต่ใส่ให้การดำเนินการรายการแรก (ข้อ 3.2) ซึ่งรายงานใช้หาเบอร์ผู้ติดต่อ และเลื่อน `contactEnd` ของการรับสายนี้เป็นเวลาบันทึกเรื่อง ([AddNewContact.md](AddNewContact.md) ข้อ 5.1) | `id` ใน response ของ `POST /Contact/AddNewContact` ของสายนี้ ซึ่งบันทึกตอนกด "ค้นหาข้อมูลบริการ" หรือ "เพิ่มข้อมูลผู้ติดต่อ" ในหน้ารับสาย ไม่ใช่ตอนเปิดเรื่อง (ลำดับอยู่ใน [AddNewContact.md](AddNewContact.md) ข้อ 1) ไม่ส่ง / `""` / id ที่ไม่มีจริง = 400 `errors.ContactId` |
 | `code` | 11 | เลขที่เรื่อง (เพิ่ม 27 พ.ย. 2569) **ปกติไม่ต้องส่ง** ระบบสร้างให้ (ข้อ 3.2) ส่งเฉพาะตอนต้องการกำหนดเลขเอง ซ้ำกับเรื่องอื่นได้ (เรื่องใหม่ได้ `id` ใหม่เสมอ) | ตัวเลข `0-9` 11 หลักเท่านั้น ไม่ส่ง / `null` / `""` = สร้างอัตโนมัติ รูปแบบอื่น (เช่น `"123"`, ตัวอักษร, เลขไทย) = 400 `errors.Code` |
-| `categoryId` | 200 | ประเภทบริการ | `id` จาก `GET /ListOfValues/GetServiceType` **เฉพาะรายการที่ `categoryType` เป็น `"SERVICE"`** (ดู 2.2) |
+| `categoryId` | 200 | ประเภทบริการ | `id` จาก `GET /ListOfValues/GetCategory` **เฉพาะรายการที่ `categoryType` เป็น `"SERVICE"`** (ดู 2.2) |
 | `statusId` | 200 | สถานะของเรื่อง | `id` จาก `GET /ListOfValues/GetStatus` (สถานะประเภท SERVICE ดู [GetStatus.md](GetStatus.md)) บันทึกตามที่ส่ง ส่งสถานะ ACTIVITY = 400 |
 | `ownerId` | 200 | เจ้าหน้าที่เจ้าของเรื่อง (`TblEmployee.Id`) ไม่ใช่ผู้บันทึก ผู้บันทึกมาจาก token เสมอ | ปกติไม่ต้องส่ง: ไม่ส่ง / `null` / `""` = **ผู้ที่ login อยู่** ส่งเองเฉพาะตอนมอบเรื่องให้เจ้าหน้าที่คนอื่น โดยใช้ `id` จาก `GET /ListOfValues/GetEmployee` ([GetEmployee.md](GetEmployee.md)) |
 | `channelIncomingId` | 200 | ช่องทางที่ผู้ติดต่อเข้ามา | `id` จาก `GET /ListOfValues/GetChannel` |
@@ -45,7 +45,7 @@
 | `summary` | 500 | หัวเรื่อง | ผู้ใช้กรอก |
 | `detail` | ไม่จำกัด | รายละเอียด | ผู้ใช้กรอก |
 | `serviceArea` | 2000 | พื้นที่ที่เกี่ยวข้อง (ข้อความอิสระ) | ผู้ใช้กรอก |
-| `organizationId` | 200 | หน่วยงานที่รับผิดชอบ | `id` ของหน่วยงานย่อยจาก `GET /ListOfValues/GetOrganization` ([GetOrganization.md](GetOrganization.md)) |
+| `organizationId` | 200 | หน่วยงานที่รับผิดชอบ | `id` ของหน่วยงานย่อยจาก `GET /ListOfValues/GetOrganization` ([GetOrganization.md](GetOrganization.md)) ต้องเปิดใช้งานอยู่ (ตั้งแต่ 10 ธ.ค. 2569) หน่วยงานที่ปิดแล้วหรือไม่มีจริง = 400 `errors.OrganizationId` (`No enabled TblOrganization row with Id '...'`) |
 | `serviceReference` | 500 | ที่มาข้อมูล (lookup `TblReference`) | `id` จาก `GET /ListOfValues/GetReference` (เช่น Joomla, Other Website, เจ้าหน้าที่กระทรวง, อื่นๆ) ส่ง id ที่ไม่มีในตาราง = 400 |
 | `serviceReferenceLink` | 500 | ลิงก์ที่มาข้อมูล (URL โพสต์/ข่าว) | ผู้ใช้กรอก |
 | `remark` | 500 | หมายเหตุ | ผู้ใช้กรอก |
@@ -63,7 +63,7 @@
 
 - **id ทุกตัวที่ส่งต้องมีอยู่จริง** ไม่งั้นได้ 400 ที่ field นั้น (ข้อความ `No row with Id '...'`)
 - ไม่มีค่าให้ **ไม่ต้องส่ง field นั้น หรือส่ง `null`** อย่าส่ง `""` เพราะ API จะข้ามการตรวจ id แล้วบันทึกค่าว่างลงไป
-- **`categoryId`**: `GetServiceType` คืนประเภททุกชุดปนกัน (ประเภทการรับสาย `CONTACT`, ประเภทบริการ `SERVICE`,
+- **`categoryId`**: `GetCategory` คืนประเภททุกชุดปนกัน (ประเภทการรับสาย `CONTACT`, ประเภทบริการ `SERVICE`,
   ประเภทงาน `ACTIVITY`) แต่ API ไม่ได้ตรวจว่าเป็นชุดไหน ให้กรองเฉพาะ `categoryType === "SERVICE"` ก่อนแสดง
   และ **อย่าใช้ `categoryId` ของหน้ารับสาย** (`GetContactType`) มาใส่ตรงนี้
 - **`callBack`**: API ไม่ตรวจค่า ส่งได้เฉพาะ `"Y"`, `"N"`, `"D"` เพราะรายงานใช้ค่าเหล่านี้แยกเรื่อง
@@ -86,7 +86,7 @@
 {
   "contactId": "<id จาก AddNewContact ของสายนี้>",
   "serviceTitleId": "<id หัวข้อเรื่องจาก GetServiceTitle>",
-  "categoryId": "<id ประเภทบริการจาก GetServiceType>",
+  "categoryId": "<id ประเภทบริการจาก GetCategory>",
   "statusId": "<id สถานะ>",
   "accountId": "<id ผู้ติดต่อจาก GetAccounts หรือ AddNewAccount>",
   "channelIncomingId": "332E6D76F258C8294B160C20642AB9F5",
@@ -437,7 +437,7 @@ export function NewServiceForm({ token, contactId }: { token: string; contactId:
         onChange={(e) => setForm({ ...form, dateOpened: e.target.value || null })}
       />
 
-      {/* drop-down ประเภทบริการ (GetServiceType กรอง categoryType === "SERVICE"), สถานะ,
+      {/* drop-down ประเภทบริการ (GetCategory กรอง categoryType === "SERVICE"), สถานะ,
           ช่องทาง (GetChannel), ผู้ติดต่อ (GetAccounts) ... */}
 
       {message && <p role="status">{message}</p>}
@@ -459,7 +459,7 @@ export function NewServiceForm({ token, contactId }: { token: string; contactId:
 |---|---|
 | **`areaId` ส่งได้แล้ว** | ตารางพื้นที่มีข้อมูลแล้ว (19 พ.ย. 2026) ใช้ชุดเลือก จังหวัด → อำเภอ → ตำบล จาก `GetArea` ตัวเดียวกับหน้าผู้ติดต่อ แล้วส่ง id ชั้นที่ลึกที่สุดที่เลือก ไม่เลือกก็ส่ง `null` ได้ ([AreaId.md](AreaId.md)) |
 | **API บังคับแค่ `serviceTitleId` / `contactId`** | field อื่น frontend ต้องบังคับเอง (ดู 2.3) |
-| **`GetServiceType` คืนทุกประเภทปนกัน** | กรอง `categoryType === "SERVICE"` เอง |
+| **`GetCategory` คืนทุกประเภทปนกัน** | กรอง `categoryType === "SERVICE"` เอง |
 | **ผูกกับการรับสายผ่าน `contactId`** (26 พ.ย. 2569) | ต้องบันทึกฟอร์มรับสาย (`AddNewContact`) ก่อนเปิดเรื่อง แล้วส่ง `id` ที่ได้มาเป็น `contactId` (บันทึกไว้ที่การดำเนินการรายการแรก ไม่ใช่ที่เรื่อง) เปิดเรื่องสำเร็จแล้ว `contactEnd` ของการรับสายนั้นเลื่อนเป็นเวลาบันทึกเรื่อง (27 พ.ย. 2569) |
 | **กดซ้ำ = เรื่องซ้ำ** | ปิดปุ่มระหว่างรอ response |
 | **ส่ง `code` เองได้** (27 พ.ย. 2569) | API ไม่ตรวจว่าเลขซ้ำ ถ้าส่งเลขของวันนี้ที่สูงกว่าเลขล่าสุด เลขที่ระบบสร้างครั้งถัดไปจะต่อจากเลขนั้น |

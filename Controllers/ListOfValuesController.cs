@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Primitives;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.Net.Http.Headers;
 
 namespace ContactTogetherApi.Controllers;
@@ -51,18 +52,22 @@ public class ListOfValuesController : ControllerBase
         return Ok(channels);
     }
 
-    /// <summary>คืนรายการประเภทบริการ (<c>TblCategory</c>) ที่เปิดใช้งาน</summary>
-    [HttpGet("GetServiceType")]
+    /// <summary>
+    /// คืนประเภท (<c>TblCategory</c>) ที่เปิดใช้งานทุกชุดปนกัน (<c>SERVICE</c> ประเภทบริการ, <c>CONTACT</c>
+    /// ประเภทการรับสาย, <c>ACTIVITY</c> ประเภทการดำเนินการ) เป็นรายการแบนเรียงตามชื่อ ต่อเป็นต้นไม้ด้วย <c>refId</c>
+    /// ฝั่ง client กรอง <c>categoryType</c> เอง
+    /// </summary>
+    [HttpGet("GetCategory")]
     [Authorize]
-    [ProducesResponseType(typeof(IEnumerable<ServiceTypeResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IEnumerable<CategoryResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GetServiceType(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetCategory(CancellationToken cancellationToken)
     {
-        var serviceTypes = await _db.TblCategories
+        var categories = await _db.TblCategories
             .AsNoTracking()
             .Where(c => c.IsEnable == "T")
             .OrderBy(c => c.NameTh)
-            .Select(c => new ServiceTypeResponse
+            .Select(c => new CategoryResponse
             {
                 Id = c.Id,
                 RefId = c.RefId,
@@ -72,8 +77,19 @@ public class ListOfValuesController : ControllerBase
             })
             .ToListAsync(cancellationToken);
 
-        return Ok(serviceTypes);
+        return Ok(categories);
     }
+
+    /// <summary>
+    /// ชื่อเดิมของ <see cref="GetCategory"/> (ผลเหมือนกันทุกอย่าง) เก็บไว้ให้ frontend ที่ยังเรียกชื่อนี้ใช้ได้
+    /// จนกว่าจะย้ายไป <c>GetCategory</c> ครบ แล้วลบ action นี้ทิ้ง
+    /// </summary>
+    [Obsolete("Use GET /ListOfValues/GetCategory.")]
+    [HttpGet("GetServiceType")]
+    [Authorize]
+    [ProducesResponseType(typeof(IEnumerable<CategoryResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public Task<IActionResult> GetServiceType(CancellationToken cancellationToken) => GetCategory(cancellationToken);
 
     /// <summary>
     /// คืนหัวข้อเรื่อง (<c>TblServiceTitles</c>) ที่เปิดใช้งาน สำหรับ drop-down หัวข้อเรื่อง
@@ -605,6 +621,77 @@ public class ListOfValuesController : ControllerBase
             .ToListAsync(cancellationToken);
 
         return Ok(organizations);
+    }
+
+    /// <summary>
+    /// คืนประกาศ (<c>TblBroadcast</c>) ที่ผู้เรียกควรเห็นตอนนี้ เรียงตามลำดับ (<c>seq</c>) สำหรับแถบประกาศด้านบน:
+    /// เปิดใช้งาน วันนี้อยู่ระหว่าง <c>dateStart</c> ถึง <c>dateExpire</c> (รวมทั้งสองวัน ไม่มีวันหมดอายุ = ไม่หมด)
+    /// และไม่ได้กำหนดกลุ่ม หรือผู้เรียกอยู่ในกลุ่มที่กำหนด (<c>TblEmployeeGroup</c>) ไม่มีประกาศ = <c>[]</c>
+    /// หน้าจัดการประกาศใช้ <c>Admin/GetBroadcast</c>
+    /// </summary>
+    [HttpGet("GetBroadcast")]
+    [Authorize]
+    [ProducesResponseType(typeof(IEnumerable<BroadcastResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetBroadcast(CancellationToken cancellationToken)
+    {
+        var employeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
+        // TblEmployeeGroup.GroupId is text and TblBroadcastGroup.GroupId is int. An exact match, as in the legacy
+        // application: a broadcast for a main group is not shown to the members of its sub-groups.
+        var memberOf = string.IsNullOrEmpty(employeeId)
+            ? []
+            : await _db.TblEmployeeGroups.AsNoTracking()
+                .Where(eg => eg.EmployeeId == employeeId)
+                .Select(eg => eg.GroupId)
+                .ToListAsync(cancellationToken);
+        var groupIds = memberOf
+            .Select(g => int.TryParse(g?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? id
+                : (int?)null)
+            .OfType<int>()
+            .Distinct()
+            .ToList();
+
+        // The dates are stored at midnight, so the expiry day itself is still shown. The legacy page compared them
+        // with the current time and stopped at the start of that day.
+        var today = DateTime.Today;
+        var tomorrow = today.AddDays(1);
+        var rows = await _db.TblBroadcasts
+            .AsNoTracking()
+            .Where(b => b.IsEnable == "T" && b.DateStart < tomorrow && (b.DateExpire == null || b.DateExpire >= today))
+            .Where(b => b.HaveGroup != "T" || _db.TblBroadcastGroups.Any(
+                bg => bg.BroadcastId == b.Id && bg.IsEnable == "T" && groupIds.Contains(bg.GroupId)))
+            .OrderBy(b => b.Seq == null)
+            .ThenBy(b => b.Seq)
+            .ThenBy(b => b.DateStart)
+            .Select(b => new
+            {
+                b.Id,
+                b.Seq,
+                b.TitleTh,
+                b.TitleEn,
+                b.DescriptionTh,
+                b.DescriptionEn,
+                b.DateStart,
+                b.DateExpire,
+            })
+            .ToListAsync(cancellationToken);
+
+        return Ok(rows.Select(b => new BroadcastResponse
+        {
+            Id = b.Id,
+            Seq = b.Seq,
+            TitleTh = b.TitleTh,
+            TitleEn = b.TitleEn,
+            DescriptionTh = b.DescriptionTh,
+            DescriptionEn = b.DescriptionEn,
+            DateStart = DateOnly.FromDateTime(b.DateStart),
+            DateExpire = b.DateExpire is { } expire ? DateOnly.FromDateTime(expire) : null,
+
+            // The legacy page marked a broadcast new for the start day and the 3 days after it.
+            IsNew = (today - b.DateStart.Date).Days <= 3,
+        }));
     }
 
     /// <summary>คืนรายการบทบาท (<c>TblRole</c>) ที่เปิดใช้งาน สำหรับ drop-down บทบาท</summary>

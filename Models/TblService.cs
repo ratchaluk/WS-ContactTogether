@@ -62,4 +62,6 @@ public partial class TblService
     public DateTime? OnScene { get; set; }
 
     public string ServiceTitleId { get; set; } = null!;
+
+    public Guid? ContactId { get; set; }
 }

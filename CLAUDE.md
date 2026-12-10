@@ -123,7 +123,10 @@ these with free-form Thai messages.
   and replaces the groups only when `groupIds` is sent, because null means keep), `AccountController` (`POST accounts`,
   `GET by-phone`), and `ListOfValuesController` (`GET channels`, lookup lists for UI drop-downs;
   `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form;
-  `GetRegionByPhoneNo` maps a phone number to its `TblRegion`;
+  `GetRegionByPhoneNo` maps a phone number to its `TblRegion`; `GetCategory` lists every enabled `TblCategory` of all
+  three `CategoryType` sets, flat, and the client filters; `GetServiceType` is its old name, an `[Obsolete]` alias kept
+  until the frontend has moved, then to be deleted; `GetBroadcast` returns the caller's broadcasts of today, by
+  `TblEmployeeGroup` membership;
   read-only, so master-data writes belong in `AdminController`).
   These set the house style: namespaced DTOs in `Dtos/`, `[ProducesResponseType]`, a
   `CancellationToken`, `AsNoTracking()` for reads, `ValidationProblem(ModelState)` for bad input,
@@ -214,8 +217,20 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   needs, cannot be disabled). `…Level` manage `TblLevel` (one default per `LevelType`, which never changes).
   `…ServiceType` manage `TblCategory` (all three `CategoryType` trees; depth is capped for `CONTACT` and
   `ACTIVITY`; `ServicesController.InitialOperationCategoryId` cannot be disabled; reports 05/06 and the frontend
-  match some category names, see [docs/ServiceType.md](docs/ServiceType.md)). Their `GetXxx` include disabled rows, unlike the drop-down
+  match some category names, see [docs/ServiceType.md](docs/ServiceType.md)). `…Organization` manage `TblOrganization`
+  (two levels, กระทรวง → กรม; `RefId` never changes; disabling a main organization disables its enabled
+  sub-organizations too, as the legacy page did, and enabling it again does not bring them back; `AddNewService` accepts
+  only an enabled organization, `UpdateService` also the service's current one; its `GetOrganization` is the only paged one, a `PagedEnvelope` with `search`/`refId` filters;
+  [docs/Organization.md](docs/Organization.md)). `…Broadcast` manage `TblBroadcast` and its `TblBroadcastGroup` rows
+  (the top bar's announcements; descriptions are unsanitized HTML, so the frontend sanitizes them; `Seq` of the enabled
+  ones is renumbered 1..n on every write, as the legacy page did; no groups = everyone; dates are date-only and
+  `DateExpire` is the last day shown; [docs/Broadcast.md](docs/Broadcast.md)). Their `GetXxx` include disabled rows, unlike the drop-down
   lists of `ListOfValuesController`. Employees stay in `UserManagementController`.
+  `GET Secret/Services`, `Secret/Contacts` (paged, latest first, disabled rows included) and `Secret/Service?code=|id=`
+  are read-only views for checking what was saved without SSMS: every column of `TblService`/`TblContact`/`TblActivity`
+  as stored, plus the name behind each id (a null name beside a filled id = an id that matches no row). The detail lists
+  every `TblActivity` line and the `TblContact` rows they point at; `TblService.ContactId` is not written by anything yet
+  ([docs/Secret.md](docs/Secret.md)).
 - `WeatherForecastController` + [WeatherForecast.cs](WeatherForecast.cs)
   are leftover template code and can be deleted.
 
