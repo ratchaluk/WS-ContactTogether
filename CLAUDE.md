@@ -124,8 +124,8 @@ these with free-form Thai messages.
   `GET by-phone`), and `ListOfValuesController` (`GET channels`, lookup lists for UI drop-downs;
   `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form;
   `GetRegionByPhoneNo` maps a phone number to its `TblRegion`; `GetCategory` lists every enabled `TblCategory` of all
-  three `CategoryType` sets, flat, and the client filters; `GetServiceType` is its old name, an `[Obsolete]` alias kept
-  until the frontend has moved, then to be deleted; `GetBroadcast` returns the caller's broadcasts of today, by
+  three `CategoryType` sets, flat, and the client filters (its old name `GetServiceType` was removed on 2026-12-10;
+  `Admin/GetServiceType` is a different endpoint); `GetBroadcast` returns the caller's broadcasts of today, by
   `TblEmployeeGroup` membership;
   read-only, so master-data writes belong in `AdminController`).
   These set the house style: namespaced DTOs in `Dtos/`, `[ProducesResponseType]`, a
