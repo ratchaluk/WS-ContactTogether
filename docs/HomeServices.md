@@ -91,6 +91,7 @@
 |---|---|---|
 | `id` | string | `id` ของเรื่อง ใช้เปิดหน้ารายละเอียด (`GetServiceById?id=`) และ `ReceiveService?id=` |
 | `code` | string | รหัสบริการ เช่น `69112500001` |
+| `contactId` | string \| null | การรับสายที่ผูกกับเรื่อง (`TblService.ContactId`, รูปแบบ `id` ของ `AddNewContact`) `null` = เรื่องเก่า |
 | `dateOpened` | string | วันเปิดบริการ เวลาไทย ไม่มี offset (`2026-11-25T09:48:29`) แปลงเป็นปี พ.ศ. ตอนแสดงเอง |
 | `categoryName` | string \| null | ประเภทบริการ ตาม `Lang` |
 | `statusName` | string | สถานะของเรื่อง ตาม `Lang` |
@@ -125,6 +126,7 @@
 export interface HomeServiceItem {
   id: string;
   code: string;
+  contactId: string | null;
   dateOpened: string | null;
   categoryName: string | null;
   statusName: string | null;

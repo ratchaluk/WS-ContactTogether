@@ -33,7 +33,7 @@
 | Field | ยาวสุด | ความหมาย | เอาค่ามาจาก |
 |---|---|---|---|
 | `serviceTitleId` **(บังคับ)** | 50 | หัวข้อเรื่อง | `id` จาก `GET /ListOfValues/GetServiceTitle` ตัวพิมพ์เล็กหรือใหญ่ก็ได้ |
-| `contactId` **(บังคับ)** | 50 | การรับสายที่เปิดเรื่องนี้ (`TblContact`) **ไม่ได้เก็บใน `TblService`** แต่ใส่ให้การดำเนินการรายการแรก (ข้อ 3.2) ซึ่งรายงานใช้หาเบอร์ผู้ติดต่อ และเลื่อน `contactEnd` ของการรับสายนี้เป็นเวลาบันทึกเรื่อง ([AddNewContact.md](AddNewContact.md) ข้อ 5.1) | `id` ใน response ของ `POST /Contact/AddNewContact` ของสายนี้ ซึ่งบันทึกตอนกด "ค้นหาข้อมูลบริการ" หรือ "เพิ่มข้อมูลผู้ติดต่อ" ในหน้ารับสาย ไม่ใช่ตอนเปิดเรื่อง (ลำดับอยู่ใน [AddNewContact.md](AddNewContact.md) ข้อ 1) ไม่ส่ง / `""` / id ที่ไม่มีจริง = 400 `errors.ContactId` |
+| `contactId` **(บังคับ)** | 50 | การรับสายที่เปิดเรื่องนี้ (`TblContact`) เก็บใน `TblService.ContactId` (ตั้งแต่ 15 ธ.ค. 2569) และใส่ให้การดำเนินการรายการแรก (ข้อ 3.2) ซึ่งรายงานใช้หาเบอร์ผู้ติดต่อ และเลื่อน `contactEnd` ของการรับสายนี้เป็นเวลาบันทึกเรื่อง ([AddNewContact.md](AddNewContact.md) ข้อ 5.1) | `id` ใน response ของ `POST /Contact/AddNewContact` ของสายนี้ ซึ่งบันทึกตอนกด "ค้นหาข้อมูลบริการ" หรือ "เพิ่มข้อมูลผู้ติดต่อ" ในหน้ารับสาย ไม่ใช่ตอนเปิดเรื่อง (ลำดับอยู่ใน [AddNewContact.md](AddNewContact.md) ข้อ 1) ไม่ส่ง / `""` / id ที่ไม่มีจริง / ไม่ใช่ UUID = 400 `errors.ContactId` |
 | `code` | 11 | เลขที่เรื่อง (เพิ่ม 27 พ.ย. 2569) **ปกติไม่ต้องส่ง** ระบบสร้างให้ (ข้อ 3.2) ส่งเฉพาะตอนต้องการกำหนดเลขเอง ซ้ำกับเรื่องอื่นได้ (เรื่องใหม่ได้ `id` ใหม่เสมอ) | ตัวเลข `0-9` 11 หลักเท่านั้น ไม่ส่ง / `null` / `""` = สร้างอัตโนมัติ รูปแบบอื่น (เช่น `"123"`, ตัวอักษร, เลขไทย) = 400 `errors.Code` |
 | `categoryId` | 200 | ประเภทบริการ | `id` จาก `GET /ListOfValues/GetCategory` **เฉพาะรายการที่ `categoryType` เป็น `"SERVICE"`** (ดู 2.2) |
 | `statusId` | 200 | สถานะของเรื่อง | `id` จาก `GET /ListOfValues/GetStatus` (สถานะประเภท SERVICE ดู [GetStatus.md](GetStatus.md)) บันทึกตามที่ส่ง ส่งสถานะ ACTIVITY = 400 |
@@ -115,6 +115,7 @@
 | `isEnable` | string | `"T"` เสมอ |
 | `created` / `updated` | string | เวลาที่บันทึก |
 | `createdBy` / `updatedBy` | string | id ของผู้ที่ login อยู่ |
+| `contactId` | string | `contactId` ที่ส่งไป (รูปแบบเดียวกับ `id` ของ `AddNewContact`: hex 32 ตัวพิมพ์ใหญ่) เรื่องที่บันทึกก่อน 15 ธ.ค. 2569 เป็น `null` |
 | field อื่น ๆ | | ค่าเดียวกับที่ส่งไป (`categoryId`, `statusId`, `ownerId`, `channelIncomingId`, `callBack`, `channelOutgoingId`, `accountId`, `summary`, `detail`, `serviceArea`, `organizationId`, `onScene`, `serviceReference`, `serviceReferenceLink`, `areaId`, `remark`, `levelSeverityId`, `levelPriorityId`, `levelSecretId`, `dateOpened`, `dateClosed`) |
 
 - `ownerId` เป็น id ของผู้ที่ login ถ้าไม่ได้ส่งมาหรือส่งค่าว่าง ส่วน `dateOpened` เป็นเวลาที่บันทึกถ้าไม่ได้ส่งมา
@@ -129,6 +130,7 @@
   "statusNameTh": "อยู่ระหว่างดำเนินการ",
   "statusNameEn": "In Progress",
   "ownerId": "<id ของผู้ที่ login>",
+  "contactId": "<id จาก AddNewContact ของสายนี้>",
   "dateOpened": "2026-11-16T10:30:00",
   "dateClosed": null,
   "channelIncomingId": "332E6D76F258C8294B160C20642AB9F5",
@@ -267,6 +269,7 @@ export interface ServiceResponse {
   statusNameTh: string | null;
   statusNameEn: string | null;
   ownerId: string | null;
+  contactId: string | null;    // TblService.ContactId (null = เรื่องเก่า)
   dateOpened: string | null;
   dateClosed: string | null;
   channelIncomingId: string | null;
@@ -460,7 +463,7 @@ export function NewServiceForm({ token, contactId }: { token: string; contactId:
 | **`areaId` ส่งได้แล้ว** | ตารางพื้นที่มีข้อมูลแล้ว (19 พ.ย. 2026) ใช้ชุดเลือก จังหวัด → อำเภอ → ตำบล จาก `GetArea` ตัวเดียวกับหน้าผู้ติดต่อ แล้วส่ง id ชั้นที่ลึกที่สุดที่เลือก ไม่เลือกก็ส่ง `null` ได้ ([AreaId.md](AreaId.md)) |
 | **API บังคับแค่ `serviceTitleId` / `contactId`** | field อื่น frontend ต้องบังคับเอง (ดู 2.3) |
 | **`GetCategory` คืนทุกประเภทปนกัน** | กรอง `categoryType === "SERVICE"` เอง |
-| **ผูกกับการรับสายผ่าน `contactId`** (26 พ.ย. 2569) | ต้องบันทึกฟอร์มรับสาย (`AddNewContact`) ก่อนเปิดเรื่อง แล้วส่ง `id` ที่ได้มาเป็น `contactId` (บันทึกไว้ที่การดำเนินการรายการแรก ไม่ใช่ที่เรื่อง) เปิดเรื่องสำเร็จแล้ว `contactEnd` ของการรับสายนั้นเลื่อนเป็นเวลาบันทึกเรื่อง (27 พ.ย. 2569) |
+| **ผูกกับการรับสายผ่าน `contactId`** (26 พ.ย. 2569) | ต้องบันทึกฟอร์มรับสาย (`AddNewContact`) ก่อนเปิดเรื่อง แล้วส่ง `id` ที่ได้มาเป็น `contactId` (บันทึกไว้ที่เรื่อง `TblService.ContactId` ตั้งแต่ 15 ธ.ค. 2569 และที่การดำเนินการรายการแรก) เปิดเรื่องสำเร็จแล้ว `contactEnd` ของการรับสายนั้นเลื่อนเป็นเวลาบันทึกเรื่อง (27 พ.ย. 2569) |
 | **กดซ้ำ = เรื่องซ้ำ** | ปิดปุ่มระหว่างรอ response |
 | **ส่ง `code` เองได้** (27 พ.ย. 2569) | API ไม่ตรวจว่าเลขซ้ำ ถ้าส่งเลขของวันนี้ที่สูงกว่าเลขล่าสุด เลขที่ระบบสร้างครั้งถัดไปจะต่อจากเลขนั้น |
 

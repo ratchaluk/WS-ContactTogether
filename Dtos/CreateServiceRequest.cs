@@ -26,7 +26,7 @@ public class CreateServiceRequest : ServiceFieldsRequest
 
     /// <summary>
     /// <c>TblContact.Id</c> ของการรับสายที่เปิดเรื่องนี้ (<c>id</c> จาก <c>POST /Contact/AddNewContact</c>) บังคับ ต้องมีอยู่จริง
-    /// ไม่ใช่คอลัมน์ของ <c>TblService</c>: ใส่ให้งานแรก (<c>TblActivity</c> Line 1) ที่สร้างพร้อมเรื่อง
+    /// และเป็น UUID เก็บลง <c>TblService.ContactId</c> และใส่ให้งานแรก (<c>TblActivity</c> Line 1) ที่สร้างพร้อมเรื่องด้วย
     /// ซึ่งระบบเดิมและรายงานใช้หาเบอร์ผู้ติดต่อ
     /// </summary>
     [Required]

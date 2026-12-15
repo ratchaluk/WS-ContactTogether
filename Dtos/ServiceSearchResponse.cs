@@ -15,6 +15,9 @@ public class ServiceSearchResponse
 
     public string? AccountFullname { get; set; }
 
+    /// <summary><c>TblService.ContactId</c> ในรูปแบบ <c>TblContact.Id</c> <c>null</c> สำหรับเรื่องเก่า</summary>
+    public string? ContactId { get; set; }
+
     /// <summary>The <c>TblCategory</c> name.</summary>
     public string? ServiceType { get; set; }
 

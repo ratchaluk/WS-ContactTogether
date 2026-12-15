@@ -229,8 +229,7 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   `GET Secret/Services`, `Secret/Contacts` (paged, latest first, disabled rows included) and `Secret/Service?code=|id=`
   are read-only views for checking what was saved without SSMS: every column of `TblService`/`TblContact`/`TblActivity`
   as stored, plus the name behind each id (a null name beside a filled id = an id that matches no row). The detail lists
-  every `TblActivity` line and the `TblContact` rows they point at; `TblService.ContactId` is not written by anything yet
-  ([docs/Secret.md](docs/Secret.md)).
+  every `TblActivity` line and the `TblContact` rows they point at ([docs/Secret.md](docs/Secret.md)).
 - `WeatherForecastController` + [WeatherForecast.cs](WeatherForecast.cs)
   are leftover template code and can be deleted.
 
@@ -275,6 +274,9 @@ Endpoints opt in with `[Authorize]`; anything without it is anonymous.
 channel, owner, category, status, severity/priority/secrecy levels, area, organization). Its `Id`
 (`varchar(200)`) has been the primary key (`PK_TblService`, non-clustered) since 2026-11-26.
 `AddNewService`/`UpdateService` still write it with SQL from before then, and could move to EF.
+`ContactId` (`uniqueidentifier`, since 2026-12-15) links the call that opened it: `AddNewService` requires it and
+`UpdateService` takes it optionally (`""` clears). The API speaks it in `TblContact.ID` form (32 upper-case hex,
+[Helper/ContactIds.cs](Helper/ContactIds.cs)), and every service response returns it that way; older services have NULL.
 `Summary` and `Service_Reference_Link` are `nvarchar(max)`.
 `TblActivity` is its per-request work log (`Id` is a `uniqueidentifier` filled by
 `newsequentialid()` and the table's primary key since 2026-11-25; `ApplicationDbContext.Keys.cs` still

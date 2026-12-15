@@ -24,6 +24,12 @@ public class ServiceResponse
 
     public string? OwnerId { get; set; }
 
+    /// <summary>
+    /// <c>TblService.ContactId</c>: การรับสายที่ผูกกับเรื่อง ในรูปแบบ <c>TblContact.Id</c> (32 hex ตัวพิมพ์ใหญ่)
+    /// <c>null</c> สำหรับเรื่องที่บันทึกก่อนมีคอลัมน์นี้
+    /// </summary>
+    public string? ContactId { get; set; }
+
     public DateTime? DateOpened { get; set; }
 
     public DateTime? DateClosed { get; set; }

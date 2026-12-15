@@ -111,7 +111,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` �
 
 - `statusIsType` = `OPEN` / `PENDING` / `CLOSE` … (เรื่องเปิดอยู่เมื่อเป็น `OPEN` หรือ `PENDING`)
 - `callBack` = `Y` (ต้องการให้โทรกลับ), `D` (สายหลุด), อื่น ๆ ตามที่บันทึก
-- `contactId` (Guid) **ยังไม่มีโค้ดไหนเขียน** เป็น `null` ทุกเรื่อง เบอร์ผู้โทรอยู่ที่ `activities[].contactId` ของรายละเอียด
+- `contactId` (Guid ตามที่เก็บ เช่น `c84e01ae-ecc6-405f-...` ส่วน `TblContact.ID` เก็บเป็น hex 32 ตัวพิมพ์ใหญ่) เขียนโดย `AddNewService` และ `UpdateService` ตั้งแต่ 15 ธ.ค. 2569 เรื่องก่อนหน้านั้นเป็น `null` เบอร์ผู้โทรอยู่ที่ `activities[].contactId` ของรายละเอียดด้วย
 - `summary` / `detail` ยาวได้มาก ในตารางให้ตัดแสดงบรรทัดเดียว (`text-overflow: ellipsis`) แล้วให้ดูเต็มในหน้ารายละเอียด
 
 ### 3.2 `SecretContact`

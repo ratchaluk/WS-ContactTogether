@@ -286,6 +286,7 @@ public class HomeController : ControllerBase
             {
                 service.Id,
                 service.Code,
+                service.ContactId,
                 service.DateOpened,
                 CategoryNameTh = category != null ? category.NameTh : null,
                 CategoryNameEn = category != null ? category.NameEn : null,
@@ -308,6 +309,7 @@ public class HomeController : ControllerBase
             {
                 Id = row.Id,
                 Code = row.Code,
+                ContactId = ContactIds.Format(row.ContactId),
                 DateOpened = row.DateOpened,
                 CategoryName = PickName(row.CategoryNameTh, row.CategoryNameEn, english),
                 StatusName = PickName(row.StatusNameTh, row.StatusNameEn, english),
