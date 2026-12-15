@@ -15,6 +15,12 @@ public class ServiceDetailResponse : ServiceResponse
 
     public string? ServiceTitleText { get; set; }
 
+    /// <summary>
+    /// <c>TblContact.ContactDetail</c> (เบอร์ที่รับสาย) ของ <see cref="ServiceResponse.ContactId"/>
+    /// <c>null</c> เมื่อไม่มี <c>ContactId</c> หรือไม่ตรงกับแถวใด
+    /// </summary>
+    public string? ContactDetail { get; set; }
+
     /// <summary>Thai salutation, first name and last name of the owner (<c>TblEmployee</c>).</summary>
     public string? OwnerName { get; set; }
 

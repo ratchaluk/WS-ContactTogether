@@ -50,6 +50,7 @@
 | เลขที่เรื่อง | `code` | `id` |
 | หัวข้อเรื่อง | `serviceTitleText` | `serviceTitleId` |
 | ผู้รับผิดชอบ | `ownerName` | `ownerId` |
+| เบอร์ที่รับสาย (การรับสายที่เปิดเรื่อง) | `contactDetail` (`null` = เรื่องเก่าที่ไม่มี `contactId` หรือ id ไม่ตรงกับ `TblContact`) | `contactId` (`TblService.ContactId` รูปแบบเดียวกับ `id` ของ `AddNewContact`, เพิ่ม 15 ธ.ค. 2569) |
 | สถานะ | `statusNameTh` (`statusNameEn`) และใช้ `statusIsType` ตัดสินว่าปิดหรือยกเลิกแล้ว | `statusId` |
 | ประเภทบริการ | `categoryPath` (ดู 2.2) | `categoryId` (ชั้นล่างสุด) |
 | หน่วยงาน | `organizationPath` (ดู 2.2) | `organizationId` (ชั้นล่างสุด) |
@@ -188,6 +189,8 @@ array ของการเปิดเรื่องซ้ำแต่ละ�
   "statusIsType": "PENDING",
   "ownerId": "505981F1B7534D56BF4BF2F159322184",
   "ownerName": "นาย กันตณัฐิ์ ประกอบศุขราษฎร์",
+  "contactId": "EF5355C696E24159BEADE68EFEEC442C",
+  "contactDetail": "0812345678",
   "categoryId": "0168B738100C4CBAB9AA45906AD4D810",
   "categoryPath": [
     { "id": "0168B738100C4CBAB9AA45906AD4D810", "nameTh": "Claim" }
@@ -304,6 +307,7 @@ export interface ServiceDetail {
   statusId: string | null;        statusNameTh: string | null; statusNameEn: string | null;
   statusIsType: "OPEN" | "PENDING" | "CLOSE" | "CANCEL" | string | null;
   ownerId: string | null;         ownerName: string | null;
+  contactId: string | null;       contactDetail: string | null;
   categoryId: string | null;      categoryPath: LookupItem[];
   organizationId: string | null;  organizationPath: LookupItem[];
   channelIncomingId: string | null; channelIncomingName: string | null;

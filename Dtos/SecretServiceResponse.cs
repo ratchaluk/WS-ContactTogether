@@ -65,7 +65,9 @@ public class SecretServiceResponse
     public string? LevelSecretId { get; set; }
     public string? LevelSecretName { get; set; }
 
-    /// <summary><c>TblService.ContactId</c> as stored. Nothing writes it yet; the call is on <c>TblActivity.ContactId</c>.</summary>
+    /// <summary><c>TblService.ContactId</c> as stored (a Guid; <c>TblContact.ID</c> holds it as 32 upper-case hex
+    /// digits). Written by <c>AddNewService</c> and <c>UpdateService</c>; null on services saved before. The first operation's
+    /// <c>TblActivity.ContactId</c> holds the same call.</summary>
     public Guid? ContactId { get; set; }
 
     public string? IsEnable { get; set; }

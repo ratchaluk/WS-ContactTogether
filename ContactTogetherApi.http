@@ -974,6 +974,18 @@ Content-Type: application/json
 
 ###
 
+# Link another call: contactId (TblContact.Id from AddNewContact) sets TblService.ContactId; "" clears
+# it, leaving it out keeps it. An unknown or non-UUID id = 400 errors.ContactId.
+PUT {{ContactTogetherApi_HostAddress}}/Services/UpdateService?id=427D66AA13734763AC1D99775554659B
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "contactId": "EF5355C696E24159BEADE68EFEEC442C"
+}
+
+###
+
 # Close - a CLOSE/CANCEL status (ปิดเรื่อง 67F7...) sets DateClosed to the server's clock. dateClosed is
 # never taken from the client (a dateClosed in the body is ignored).
 PUT {{ContactTogetherApi_HostAddress}}/Services/UpdateService?id=427D66AA13734763AC1D99775554659B

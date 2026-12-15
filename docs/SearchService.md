@@ -152,6 +152,7 @@ GET /Services/SearchService?AccountPhoneNo=0909840822&PageNumber=1&PageSize=20
 | `serviceOwner` | string | ชื่อเต็มเจ้าหน้าที่เจ้าของเรื่อง (คำนำหน้า ชื่อ นามสกุล) เป็น `""` ถ้าไม่มีข้อมูล |
 | `accountId` | string \| null | id ผู้ติดต่อ (`TblAccount.Id`) ใช้แยกว่าเรื่องไหนเป็นของใครเมื่อค้นด้วยเบอร์ (ข้อ 2.4) |
 | `accountFullname` | string | ชื่อเต็มผู้ติดต่อ เป็น `""` ถ้าไม่มีข้อมูล |
+| `contactId` | string \| null | การรับสายที่ผูกกับเรื่อง (`TblService.ContactId`, รูปแบบ `id` ของ `AddNewContact`) `null` = เรื่องเก่า |
 | `serviceType` | string \| null | ชื่อประเภทบริการ (ภาษาไทย) |
 | `serviceTitleId` | string \| null | id หัวข้อเรื่อง (ตัวพิมพ์ใหญ่) แปลงเป็นชื่อด้วย [GetServiceTitle.md](GetServiceTitle.md) |
 | `serviceSummary` | string \| null | หัวเรื่อง |
@@ -284,6 +285,7 @@ export interface ServiceSearchRow {
   serviceOwner: string;
   accountId: string | null;
   accountFullname: string;
+  contactId: string | null;
   serviceType: string | null;
   serviceTitleId: string | null;
   serviceSummary: string | null;

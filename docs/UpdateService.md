@@ -62,6 +62,7 @@
 | `statusId` | 200 | สถานะชุด SERVICE ใช้ drop-down สถานะหลักได้เลย: ปิด/ยกเลิก = ปิดเรื่อง, "เปิดเรื่อง" ให้เรื่องที่ปิดแล้ว = เปิดเรื่องซ้ำ (ข้อ 3) |
 | `serviceTitleId` | 50 | หัวข้อเรื่อง (`GetServiceTitle`) ต้องเป็นรายการที่เปิดใช้งาน ล้างไม่ได้ |
 | `ownerId` | 200 | เจ้าหน้าที่เจ้าของเรื่อง (ไม่มีการใส่ผู้ login ให้อัตโนมัติแบบ `AddNewService`) |
+| `contactId` | 50 | การรับสายที่ผูกกับเรื่อง (`TblService.ContactId`, `id` จาก `AddNewContact`) ไม่ส่ง = คงเดิม, `""` = ล้าง, id ที่ไม่มีใน `TblContact` หรือไม่ใช่ UUID = 400 `errors.ContactId` ไม่แก้การดำเนินการรายการแรกและไม่เลื่อน `contactEnd` (เพิ่ม 15 ธ.ค. 2569) |
 | `channelIncomingId` / `channelOutgoingId` | 200 | ช่องทาง (`GetChannel`) |
 | `callBack` | 200 | `"Y"` / `"N"` / `"D"` (API ไม่ตรวจค่า) |
 | `accountId` | 200 | ผู้ติดต่อ |
@@ -195,6 +196,7 @@ export interface UpdateServiceBody {
   statusId?: string | null;
   serviceTitleId?: string | null;
   ownerId?: string | null;
+  contactId?: string | null; // TblContact.Id, "" = ล้าง
   channelIncomingId?: string | null;
   channelOutgoingId?: string | null;
   callBack?: "Y" | "N" | "D" | "" | null;

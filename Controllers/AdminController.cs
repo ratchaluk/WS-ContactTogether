@@ -2232,8 +2232,8 @@ public class AdminController : ControllerBase
                 Updated = a.Updated,
             }).ToListAsync(cancellationToken);
 
-        // The call is on TblActivity.ContactId. TblService.ContactId is a uniqueidentifier that nothing writes yet;
-        // TblContact.ID is text, so try both spellings of the Guid.
+        // The call is on TblActivity.ContactId and on TblService.ContactId (a uniqueidentifier written by
+        // AddNewService/UpdateService); TblContact.ID is text, so try both spellings of the Guid.
         var contactIds = activities
             .Select(a => a.ContactId)
             .OfType<string>()

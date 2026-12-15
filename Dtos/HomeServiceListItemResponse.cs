@@ -11,6 +11,9 @@ public class HomeServiceListItemResponse
 
     public string? Code { get; set; }
 
+    /// <summary><c>TblService.ContactId</c> ในรูปแบบ <c>TblContact.Id</c> <c>null</c> สำหรับเรื่องเก่า</summary>
+    public string? ContactId { get; set; }
+
     public DateTime? DateOpened { get; set; }
 
     /// <summary>ชื่อประเภทบริการ (<c>TblCategory</c>) ตาม <c>Lang</c></summary>

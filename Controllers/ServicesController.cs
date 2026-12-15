@@ -304,6 +304,7 @@ public class ServicesController : ControllerBase
                 service.Id,
                 service.Code,
                 service.AccountId,
+                service.ContactId,
                 OwnerSalutation = owner != null ? owner.SalutationTh : null,
                 OwnerFirstname = owner != null ? owner.FirstnameTh : null,
                 OwnerLastname = owner != null ? owner.LastnameTh : null,
@@ -334,6 +335,7 @@ public class ServicesController : ControllerBase
             ServiceOwner = BuildFullName(r.OwnerSalutation, r.OwnerFirstname, r.OwnerLastname),
             AccountId = r.AccountId,
             AccountFullname = BuildFullName(r.AccountSalutation, r.AccountFirstname, r.AccountLastname),
+            ContactId = ContactIds.Format(r.ContactId),
             ServiceType = r.Category,
             ServiceTitleId = r.ServiceTitleId,
             ServiceSummary = r.Summary,
@@ -437,6 +439,17 @@ public class ServicesController : ControllerBase
 
         var account = await _db.LoadAccountAsync(found.AccountId, cancellationToken);
 
+        // TblContact.ID holds the Guid as 32 upper-case hex digits (see ContactIds).
+        var contactId = ContactIds.Format(found.ContactId);
+        string? contactDetail = null;
+        if (contactId is not null)
+        {
+            contactDetail = await _db.TblContacts.AsNoTracking()
+                .Where(c => c.Id == contactId)
+                .Select(c => c.ContactDetail)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
         // ClosedBy/ReOpenedBy have no FK constraint, hence the name subqueries.
         var reOpenRows = await (
             from r in _db.TblReOpenServices.AsNoTracking()
@@ -486,6 +499,7 @@ public class ServicesController : ControllerBase
             StatusNameEn = row.StatusNameEn,
             ServiceTitleId = found.ServiceTitleId,
             OwnerId = found.OwnerId,
+            ContactId = contactId,
             DateOpened = found.DateOpened,
             DateClosed = found.DateClosed,
             ChannelIncomingId = found.ChannelIncomingId,
@@ -511,6 +525,7 @@ public class ServicesController : ControllerBase
             UpdatedBy = found.UpdatedBy,
             StatusIsType = row.StatusIsType,
             ServiceTitleText = serviceTitleText,
+            ContactDetail = contactDetail,
             OwnerName = row.Owner is { } o ? BuildFullName(o.SalutationTh, o.FirstnameTh, o.LastnameTh) : null,
             CreatedByName = row.CreatedBy is { } c ? BuildFullName(c.SalutationTh, c.FirstnameTh, c.LastnameTh) : null,
             UpdatedByName = row.UpdatedBy is { } u ? BuildFullName(u.SalutationTh, u.FirstnameTh, u.LastnameTh) : null,
@@ -597,7 +612,8 @@ public class ServicesController : ControllerBase
     /// ส่วน <c>CreatedBy</c>/<c>UpdatedBy</c> มาจาก token
     /// สร้างงานแรก (<c>TblActivity</c> Line 1) ให้ด้วยใน transaction เดียวกัน ตามระบบเดิม: ประเภท "Call - Inbound",
     /// หัวข้อ "Call Inbound", รายละเอียด "เริ่มให้บริการ", สถานะปิด, เริ่ม = <c>DateOpened</c> ของเรื่อง, จบ = เวลาบันทึก
-    /// และ <c>ContactId</c> = <c>ContactId</c> ของ request (บังคับ ต้องมีอยู่ใน <c>TblContact</c>)
+    /// และ <c>ContactId</c> = <c>ContactId</c> ของ request (บังคับ ต้องมีอยู่ใน <c>TblContact</c> และเป็น UUID
+    /// เก็บลง <c>TblService.ContactId</c> ด้วย)
     /// แล้วเลื่อน <c>ContactEnd</c> ของการรับสายนั้นเป็นเวลาบันทึกเรื่องเหมือนระบบเดิม
     /// (<c>AddNewContact</c> ใส่เวลายืนยันไว้ก่อน ค่านี้เลื่อนไปข้างหน้าเท่านั้น)
     /// </summary>
@@ -620,9 +636,10 @@ public class ServicesController : ControllerBase
 
         await ValidateLookupsAsync(request, request.ServiceTitleId, currentOrganizationId: null, cancellationToken);
 
-        // For the first operation (Line 1). [Required] has already rejected a missing or blank value.
+        // Stored on TblService.ContactId and on the first operation (Line 1). [Required] has already
+        // rejected a missing or blank value.
         var contactId = request.ContactId!.Trim();
-        await CheckContactAsync(nameof(request.ContactId), contactId, cancellationToken);
+        var serviceContactId = await CheckServiceContactAsync(nameof(request.ContactId), contactId, cancellationToken);
 
         if (!ModelState.IsValid)
         {
@@ -646,6 +663,7 @@ public class ServicesController : ControllerBase
             ServiceTitleId = request.ServiceTitleId!.Trim().ToUpperInvariant(),
             // A blank owner (e.g. an unselected drop-down sends "") means the calling employee too.
             OwnerId = string.IsNullOrWhiteSpace(request.OwnerId) ? actingEmployeeId : request.OwnerId.Trim(),
+            ContactId = serviceContactId,
             ChannelIncomingId = request.ChannelIncomingId,
             CallBack = request.CallBack,
             ChannelOutgoingId = request.ChannelOutgoingId,
@@ -702,7 +720,7 @@ public class ServicesController : ControllerBase
                 Channel_Outgoing_ID, Account_ID, Summary, Detail, Service_Area, Organization_ID,
                 Service_Reference, Service_Reference_Link, Area_ID, Remark, Level_Severity_ID,
                 Level_Priority_ID, Level_Secret_ID, Is_Enable, Created_By, Updated_By, Created,
-                Updated, Date_Opened, Date_Closed, On_Scene, ServiceTitleId)
+                Updated, Date_Opened, Date_Closed, On_Scene, ServiceTitleId, ContactId)
             VALUES (
                 {service.Id}, {service.Code}, {service.CategoryId}, {service.StatusId}, {service.OwnerId},
                 {service.ChannelIncomingId}, {service.CallBack}, {service.ChannelOutgoingId},
@@ -711,7 +729,7 @@ public class ServicesController : ControllerBase
                 {service.AreaId}, {service.Remark}, {service.LevelSeverityId}, {service.LevelPriorityId},
                 {service.LevelSecretId}, {service.IsEnable}, {service.CreatedBy}, {service.UpdatedBy},
                 {service.Created}, {service.Updated}, {service.DateOpened}, {service.DateClosed},
-                {service.OnScene}, {service.ServiceTitleId})
+                {service.OnScene}, {service.ServiceTitleId}, {service.ContactId})
             """, cancellationToken);
 
         // Like the legacy application, a new service starts with one finished operation (Line 1):
@@ -822,6 +840,15 @@ public class ServicesController : ControllerBase
             .Select(s => s.OrganizationId)
             .FirstOrDefaultAsync(cancellationToken);
         await ValidateLookupsAsync(request, request.ServiceTitleId, currentOrganizationId, cancellationToken);
+
+        // null keeps the current call, "" clears it, anything else must be an existing TblContact.Id.
+        var requestContactId = Normalize(request.ContactId);
+        Guid? newContactId = null;
+        if (requestContactId is not null)
+        {
+            newContactId = await CheckServiceContactAsync(nameof(request.ContactId), requestContactId, cancellationToken);
+        }
+
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -852,6 +879,7 @@ public class ServicesController : ControllerBase
                 ? current.ServiceTitleId
                 : request.ServiceTitleId.Trim().ToUpperInvariant(),
             OwnerId = Merge(request.OwnerId, current.OwnerId),
+            ContactId = request.ContactId is null ? current.ContactId : newContactId,
             ChannelIncomingId = Merge(request.ChannelIncomingId, current.ChannelIncomingId),
             CallBack = Merge(request.CallBack, current.CallBack),
             ChannelOutgoingId = Merge(request.ChannelOutgoingId, current.ChannelOutgoingId),
@@ -918,6 +946,7 @@ public class ServicesController : ControllerBase
             UPDATE TblService SET
                 Category_ID = {updated.CategoryId}, Status_ID = {updated.StatusId},
                 ServiceTitleId = {updated.ServiceTitleId}, Owner_ID = {updated.OwnerId},
+                ContactId = {updated.ContactId},
                 Channel_Incoming_ID = {updated.ChannelIncomingId}, Call_Back = {updated.CallBack},
                 Channel_Outgoing_ID = {updated.ChannelOutgoingId}, Account_ID = {updated.AccountId},
                 Summary = {updated.Summary}, Detail = {updated.Detail}, Service_Area = {updated.ServiceArea},
@@ -1646,6 +1675,22 @@ public class ServicesController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// ตรวจ <c>ContactId</c> ที่จะเก็บลง <c>TblService.ContactId</c> (<c>uniqueidentifier</c>): ต้องมีแถวใน <c>TblContact</c>
+    /// (ดู <see cref="CheckContactAsync"/>) และอ่านเป็น UUID ได้ คืน Guid ที่อ่านได้ หรือ <c>null</c> พร้อม validation error
+    /// </summary>
+    private async Task<Guid?> CheckServiceContactAsync(string field, string contactId, CancellationToken cancellationToken)
+    {
+        if (!ContactIds.TryParse(contactId, out var parsed))
+        {
+            ModelState.AddModelError(field, $"'{contactId}' is not a UUID, so it cannot be stored on TblService.");
+            return null;
+        }
+
+        await CheckContactAsync(field, contactId, cancellationToken);
+        return parsed;
+    }
+
     /// <summary>ตัดช่องว่างหน้า/หลังของค่าจาก query string ค่าว่างหรือมีแต่ช่องว่างถือว่าไม่ได้ส่งมา</summary>
     private static string? Normalize(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -1674,6 +1719,8 @@ public class ServicesController : ControllerBase
                 StatusNameEn = status != null ? status.NameEn : null,
                 ServiceTitleId = service.ServiceTitleId,
                 OwnerId = service.OwnerId,
+                // Top-level projection, so EF formats it client-side after reading the Guid.
+                ContactId = ContactIds.Format(service.ContactId),
                 DateOpened = service.DateOpened,
                 DateClosed = service.DateClosed,
                 ChannelIncomingId = service.ChannelIncomingId,
