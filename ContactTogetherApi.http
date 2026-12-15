@@ -115,8 +115,8 @@ Authorization: Bearer {{token}}
 
 ###
 # Enabled categories (TblCategory), all three sets mixed: [{ id, refId, nameTh, nameEn, categoryType }].
-# Filter categoryType (SERVICE / CONTACT / ACTIVITY) on the client. /ListOfValues/GetServiceType is the old
-# name of the same endpoint, kept until the frontend has moved.
+# Filter categoryType (SERVICE / CONTACT / ACTIVITY) on the client. Its old name /ListOfValues/GetServiceType was
+# removed on 2026-12-10 (404 now); /Admin/GetServiceType is a different endpoint and stays.
 GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetCategory
 Authorization: Bearer {{token}}
 

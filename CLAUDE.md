@@ -124,8 +124,8 @@ these with free-form Thai messages.
   `GET by-phone`), and `ListOfValuesController` (`GET channels`, lookup lists for UI drop-downs;
   `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form;
   `GetRegionByPhoneNo` maps a phone number to its `TblRegion`; `GetCategory` lists every enabled `TblCategory` of all
-  three `CategoryType` sets, flat, and the client filters; `GetServiceType` is its old name, an `[Obsolete]` alias kept
-  until the frontend has moved, then to be deleted; `GetBroadcast` returns the caller's broadcasts of today, by
+  three `CategoryType` sets, flat, and the client filters (its old name `GetServiceType` was removed on 2026-12-10;
+  `Admin/GetServiceType` is a different endpoint); `GetBroadcast` returns the caller's broadcasts of today, by
   `TblEmployeeGroup` membership;
   read-only, so master-data writes belong in `AdminController`).
   These set the house style: namespaced DTOs in `Dtos/`, `[ProducesResponseType]`, a
@@ -314,8 +314,9 @@ These are quirks of the existing schema. Do not "clean them up" in the models:
   New rows get a UUID key automatically (32 upper-case hex chars, no dashes): `ApplicationDbContext.Keys.cs`
   attaches `GuidStringValueGenerator` to every single-string primary key, so leave `Id` unset when
   inserting. Use `GuidStringValueGenerator.NewId()` if you need an id before `Add()`.
-- **Dates are mixed.** `TblService.Created`/`Updated`/`DateOpened`/`DateClosed`/`OnScene` and
-  `TblContact.ContactStart`/`ContactEnd` are `datetime2(0)` (`DateTime?`) holding Thai local time, so
+- **Dates are mixed.** `TblService.Created`/`Updated`/`DateOpened`/`DateClosed`/`OnScene`,
+  `TblContact.ContactStart`/`ContactEnd` and `TblOrganization.Created`/`Updated` (since 2026-12-10, write them with
+  `AdminController.NowToSecond`) are `datetime2(0)` (`DateTime?`) holding Thai local time, so
   compare them as `DateTime`. They used to be text, and copies of the database that still have text
   columns no longer match these models. `TblStatus.Created`/`Updated` are text too, but
   as `2011-06-06 15:13:35.0000000`. Other date columns (`TblAccount`, `TblEmployee`, …) are still

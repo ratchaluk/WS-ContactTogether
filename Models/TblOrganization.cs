@@ -19,11 +19,11 @@ public partial class TblOrganization
 
     public string IsEnable { get; set; } = null!;
 
-    public string? Created { get; set; }
+    public DateTime? Created { get; set; }
 
     public string CreatedBy { get; set; } = null!;
 
-    public string? Updated { get; set; }
+    public DateTime? Updated { get; set; }
 
     public string UpdatedBy { get; set; } = null!;
 

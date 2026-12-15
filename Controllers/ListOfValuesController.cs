@@ -81,17 +81,6 @@ public class ListOfValuesController : ControllerBase
     }
 
     /// <summary>
-    /// ชื่อเดิมของ <see cref="GetCategory"/> (ผลเหมือนกันทุกอย่าง) เก็บไว้ให้ frontend ที่ยังเรียกชื่อนี้ใช้ได้
-    /// จนกว่าจะย้ายไป <c>GetCategory</c> ครบ แล้วลบ action นี้ทิ้ง
-    /// </summary>
-    [Obsolete("Use GET /ListOfValues/GetCategory.")]
-    [HttpGet("GetServiceType")]
-    [Authorize]
-    [ProducesResponseType(typeof(IEnumerable<CategoryResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public Task<IActionResult> GetServiceType(CancellationToken cancellationToken) => GetCategory(cancellationToken);
-
-    /// <summary>
     /// คืนหัวข้อเรื่อง (<c>TblServiceTitles</c>) ที่เปิดใช้งาน สำหรับ drop-down หัวข้อเรื่อง
     /// เรียงตามลำดับที่เพิ่มเข้าระบบ
     /// </summary>
