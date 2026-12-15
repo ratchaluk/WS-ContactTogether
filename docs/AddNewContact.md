@@ -26,7 +26,7 @@
 | Auth | **ต้องใช้ token**: `Authorization: Bearer <token>` (ได้จาก `POST /Auth/login`) |
 | Header | `Content-Type: application/json` |
 | Backend (dev) | `http://localhost:5018/Contact/AddNewContact` |
-| URL จาก Next.js | `/api/backend/Contact/AddNewContact` (ผ่าน `rewrites()` ใน `next.config.ts` เพราะ API ยังไม่เปิด CORS) |
+| URL จาก Next.js | `/api/backend/Contact/AddNewContact` (ผ่าน `rewrites()` ใน `next.config.ts`) |
 
 ### ลำดับการทำงานของหน้ารับสาย
 
@@ -473,8 +473,8 @@ export function ReceiveCallForm({ token, serviceLeafIds }: {
 - **เริ่มนับ `contactStart` ตอนไหน:** ตอนเปิดหน้ารับสาย (ระบบโทรศัพท์เปิดหน้าพร้อมเบอร์ตอนสายเข้า) และเริ่มใหม่ทุกครั้งที่ล้างฟอร์ม
   รอสายถัดไป (ข้อ 1 กติกาข้อ 6) ถ้าเปิดหน้าค้างไว้รอนานแล้วกรอกสายเอง เวลาที่รอจะถูกนับรวม และถ้าค้างข้ามวัน
   รายงาน 05/06 จะนับสายนั้นเป็นของวันก่อน
-- response 201 ของ API นี้ส่ง `contactEnd` ณ ตอนบันทึก ค่าที่ถูกเลื่อนภายหลังยังไม่มี API ไหนส่งกลับ
-  (ยังไม่มีหน้าจอหรือรายงานที่ใช้ค่านี้)
+- response 201 ของ API นี้ส่ง `contactEnd` ณ ตอนบันทึก ค่าที่ถูกเลื่อนภายหลังดูได้จาก `GET /Admin/Secret/Service?code=<เลขที่เรื่อง>`
+  เท่านั้น ซึ่งใช้ตรวจข้อมูล ไม่ใช่หน้าจอของผู้ใช้ ([Secret.md](Secret.md)) ยังไม่มีหน้าจอหรือรายงานที่ใช้ค่านี้
 
 ---
 

@@ -6,7 +6,11 @@
 > อ้างอิงโค้ด: `Controllers/ServicesController.cs` (`AddNewService`), `Dtos/CreateServiceRequest.cs`,
 > `Dtos/ServiceResponse.cs`
 >
-> เอกสารที่ใช้คู่กัน: [GetChannel.md](GetChannel.md) (ช่องทาง), [SearchService.md](SearchService.md) (ค้นหาเรื่องที่เปิดแล้ว)
+> เอกสารที่ใช้คู่กัน: [AddNewContact.md](AddNewContact.md) (ที่มาของ `contactId`), [GetChannel.md](GetChannel.md) (ช่องทาง),
+> [SearchService.md](SearchService.md) (ค้นหาเรื่องที่เปิดแล้ว)
+>
+> **ปรับ 15 ธ.ค. 2569 (เอกสารเท่านั้น API ไม่เปลี่ยน):** response มี `serviceTitleId` (ข้อ 3.1), ตาราง 400 ครบทุก field
+> (ข้อ 3.4), 409 มีสองกรณี (ข้อ 3.5) และ `toFieldErrors` ในข้อ 4.1 รู้จักข้อความ `No enabled ...` ของหน่วยงานที่ปิดแล้ว
 
 ---
 
@@ -18,7 +22,7 @@
 | Auth | **ต้องใช้ token**: `Authorization: Bearer <token>` (ได้จาก `POST /Auth/login`) |
 | Body | JSON (`Content-Type: application/json`) |
 | Backend (dev) | `http://localhost:5018/Services/AddNewService` |
-| URL จาก Next.js | `/api/backend/Services/AddNewService` (ผ่าน `rewrites()` ใน `next.config.ts` เพราะ API ยังไม่เปิด CORS) |
+| URL จาก Next.js | `/api/backend/Services/AddNewService` (ผ่าน `rewrites()` ใน `next.config.ts`) |
 | สำเร็จ | `201` พร้อมเรื่องที่บันทึก |
 
 ---
@@ -34,7 +38,7 @@
 |---|---|---|---|
 | `serviceTitleId` **(บังคับ)** | 50 | หัวข้อเรื่อง | `id` จาก `GET /ListOfValues/GetServiceTitle` ตัวพิมพ์เล็กหรือใหญ่ก็ได้ |
 | `contactId` **(บังคับ)** | 50 | การรับสายที่เปิดเรื่องนี้ (`TblContact`) **ไม่ได้เก็บใน `TblService`** แต่ใส่ให้การดำเนินการรายการแรก (ข้อ 3.2) ซึ่งรายงานใช้หาเบอร์ผู้ติดต่อ และเลื่อน `contactEnd` ของการรับสายนี้เป็นเวลาบันทึกเรื่อง ([AddNewContact.md](AddNewContact.md) ข้อ 5.1) | `id` ใน response ของ `POST /Contact/AddNewContact` ของสายนี้ ซึ่งบันทึกตอนกด "ค้นหาข้อมูลบริการ" หรือ "เพิ่มข้อมูลผู้ติดต่อ" ในหน้ารับสาย ไม่ใช่ตอนเปิดเรื่อง (ลำดับอยู่ใน [AddNewContact.md](AddNewContact.md) ข้อ 1) ไม่ส่ง / `""` / id ที่ไม่มีจริง = 400 `errors.ContactId` |
-| `code` | 11 | เลขที่เรื่อง (เพิ่ม 27 พ.ย. 2569) **ปกติไม่ต้องส่ง** ระบบสร้างให้ (ข้อ 3.2) ส่งเฉพาะตอนต้องการกำหนดเลขเอง ซ้ำกับเรื่องอื่นได้ (เรื่องใหม่ได้ `id` ใหม่เสมอ) | ตัวเลข `0-9` 11 หลักเท่านั้น ไม่ส่ง / `null` / `""` = สร้างอัตโนมัติ รูปแบบอื่น (เช่น `"123"`, ตัวอักษร, เลขไทย) = 400 `errors.Code` |
+| `code` | 11 | เลขที่เรื่อง (เพิ่ม 27 พ.ย. 2569) **ปกติไม่ต้องส่ง** ระบบสร้างให้ (ข้อ 3.3) ส่งเฉพาะตอนต้องการกำหนดเลขเอง ซ้ำกับเรื่องอื่นได้ (เรื่องใหม่ได้ `id` ใหม่เสมอ) | ตัวเลข `0-9` 11 หลักเท่านั้น ไม่ส่ง / `null` / `""` = สร้างอัตโนมัติ รูปแบบอื่น (เช่น `"123"`, ตัวอักษร, เลขไทย) = 400 `errors.Code` |
 | `categoryId` | 200 | ประเภทบริการ | `id` จาก `GET /ListOfValues/GetCategory` **เฉพาะรายการที่ `categoryType` เป็น `"SERVICE"`** (ดู 2.2) |
 | `statusId` | 200 | สถานะของเรื่อง | `id` จาก `GET /ListOfValues/GetStatus` (สถานะประเภท SERVICE ดู [GetStatus.md](GetStatus.md)) บันทึกตามที่ส่ง ส่งสถานะ ACTIVITY = 400 |
 | `ownerId` | 200 | เจ้าหน้าที่เจ้าของเรื่อง (`TblEmployee.Id`) ไม่ใช่ผู้บันทึก ผู้บันทึกมาจาก token เสมอ | ปกติไม่ต้องส่ง: ไม่ส่ง / `null` / `""` = **ผู้ที่ login อยู่** ส่งเองเฉพาะตอนมอบเรื่องให้เจ้าหน้าที่คนอื่น โดยใช้ `id` จาก `GET /ListOfValues/GetEmployee` ([GetEmployee.md](GetEmployee.md)) |
@@ -56,8 +60,9 @@
 | `dateOpened` | – | วันเวลาที่เปิดเรื่อง | ไม่ส่ง = **เวลาที่บันทึก** |
 | `onScene` | – | วันเวลาที่ถึงหน้างาน | ไม่บังคับ |
 
-**backend ใส่ให้เอง** (ส่งมาก็ไม่มีผล): `id`, `code` (เลขที่เรื่อง), `isEnable` (= `"T"`),
+**backend ใส่ให้เอง** (ส่งมาก็ไม่มีผล): `id`, `isEnable` (= `"T"`), `dateClosed` (ดู 2.2),
 `created` / `updated` (= เวลาที่บันทึก), `createdBy` / `updatedBy` (= ผู้ที่ login อยู่)
+ส่วน `code` ระบบสร้างให้เมื่อไม่ได้ส่งมา (ข้อ 3.3)
 
 ### 2.2 กติกาที่ควรรู้
 
@@ -110,7 +115,8 @@
 | Field | Type | ความหมาย |
 |---|---|---|
 | `id` | string | id ของเรื่อง (hex 32 ตัว) ใช้อ้างถึงเรื่องนี้ต่อ |
-| `code` | string | **เลขที่เรื่อง** 11 หลัก ใช้แสดงให้ผู้ใช้เห็น (ดู 3.2) |
+| `code` | string | **เลขที่เรื่อง** 11 หลัก ใช้แสดงให้ผู้ใช้เห็น (ดู 3.3) |
+| `serviceTitleId` | string | หัวข้อเรื่องที่ส่งไป เป็น**ตัวพิมพ์ใหญ่**เสมอ (ส่งตัวพิมพ์เล็กมาก็ถูกแปลง) |
 | `statusNameTh` / `statusNameEn` | string \| null | ชื่อสถานะ (`null` ถ้าไม่ได้ส่ง `statusId`) |
 | `isEnable` | string | `"T"` เสมอ |
 | `created` / `updated` | string | เวลาที่บันทึก |
@@ -128,6 +134,7 @@
   "statusId": "<id สถานะ>",
   "statusNameTh": "อยู่ระหว่างดำเนินการ",
   "statusNameEn": "In Progress",
+  "serviceTitleId": "<id หัวข้อเรื่อง ตัวพิมพ์ใหญ่>",
   "ownerId": "<id ของผู้ที่ login>",
   "dateOpened": "2026-11-16T10:30:00",
   "dateClosed": null,
@@ -205,23 +212,28 @@ ProblemDetails key ใน `errors` เป็นชื่อ field แบบ **Pa
 
 | สาเหตุ | key ใน `errors` |
 |---|---|
-| id ไม่มีอยู่จริง | ชื่อ field นั้น เช่น `CategoryId`, `OwnerId`, `ChannelIncomingId` |
+| id ไม่มีอยู่จริง | ชื่อ field นั้น เช่น `CategoryId`, `OwnerId`, `ChannelIncomingId`, `AccountId`, `ServiceReference` |
 | ยาวเกินกำหนด | ชื่อ field นั้น เช่น `Summary` (`... maximum length of '500'.`) |
+| `serviceTitleId` ไม่ได้ส่ง / `""` / ไม่ใช่ GUID / ไม่มีหรือปิดใช้งาน | `ServiceTitleId` (`No enabled TblServiceTitles row with Id '...'`) |
+| `contactId` ไม่ได้ส่ง / `""` / ไม่มีใน `TblContact` | `ContactId` (`No row with Id '...'`) |
+| `code` ไม่ใช่ตัวเลข `0-9` 11 หลัก | `Code` (`Code must be 11 digits.`) |
+| `organizationId` ไม่มี หรือหน่วยงานปิดใช้งานแล้ว | `OrganizationId` (`No enabled TblOrganization row with Id '...'`) |
 | `statusId` ไม่มีอยู่ หรือไม่ใช่สถานะประเภท SERVICE (เช่น ส่งสถานะ ACTIVITY มา) | `StatusId` |
 | `areaId` ไม่มีในตารางพื้นที่ (ส่ง id จาก `GetArea` ได้ปกติ ดู [AreaId.md](AreaId.md)) | `AreaId` |
 | `level...Id` ไม่มีอยู่ หรือผิดประเภท (เช่น id ชั้นความลับในช่องความเร่งด่วน) | `LevelSeverityId`, `LevelPriorityId`, `LevelSecretId` |
 | JSON พัง หรือวันที่ผิดรูปแบบ | `$.dateOpened` (หรือ path ของ field ที่ผิด) และ/หรือ `request` |
 
-ถ้ามีทั้งข้อความยาวเกินและ id ผิด จะได้แค่เรื่องความยาวก่อน แก้แล้วส่งใหม่ถึงจะเห็นเรื่อง id
+ตรวจเป็นสองรอบ รอบแรกคือ field บังคับที่ไม่ได้ส่ง ความยาว และรูปแบบ `code` ถ้าผิดในรอบแรก จะได้แค่ error ของรอบนั้น
+แก้แล้วส่งใหม่ถึงจะเห็น error ของรอบสอง คือ id ที่ไม่มีอยู่จริง
 
 ### 3.5 Status code
 
 | HTTP | เมื่อไร | Body |
 |---|---|---|
 | 201 | บันทึกสำเร็จ | `ServiceResponse` |
-| 400 | ข้อมูลไม่ถูกต้อง (ดู 3.3) | ProblemDetails |
+| 400 | ข้อมูลไม่ถูกต้อง (ดู 3.4) | ProblemDetails |
 | 401 | ไม่มี token, token หมดอายุ, หรือ logout แล้ว | ว่าง |
-| 409 | เลขรันของวันนั้นเกิน 99,999 เรื่อง (แทบไม่เกิด) | `{ "statusCode": 409, "message": "The daily limit of service codes has been reached." }` |
+| 409 | เลขรันของวันนั้นเกิน 99,999 (แทบไม่เกิด) ของเรื่อง หรือของการดำเนินการรายการแรก ไม่มีอะไรถูกบันทึก | `{ "statusCode": 409, "message": "The daily limit of service codes has been reached." }` หรือ `"... operation codes ..."` |
 | 500 | ข้อผิดพลาดฝั่ง server | ว่าง หรือ JSON (อย่าพึ่งรูปแบบ) |
 
 ---
@@ -256,7 +268,7 @@ export interface CreateServiceRequest {
   levelSeverityId?: string | null; // GetLevel?levelType=SEVERITY
   levelPriorityId?: string | null; // GetLevel?levelType=PRIORITY
   levelSecretId?: string | null;   // GetLevel?levelType=SECRET
-  // areaId: id จาก GET /ListOfValues/GetArea (ดู AreaId.md)
+  areaId?: string | null;          // GetArea (ดู AreaId.md)
 }
 
 export interface ServiceResponse {
@@ -266,6 +278,7 @@ export interface ServiceResponse {
   statusId: string | null;
   statusNameTh: string | null;
   statusNameEn: string | null;
+  serviceTitleId: string | null;
   ownerId: string | null;
   dateOpened: string | null;
   dateClosed: string | null;
@@ -306,6 +319,7 @@ export class CreateServiceError extends Error {
 const FIELD_LABELS: Record<string, string> = {
   serviceTitleId: "หัวข้อเรื่อง",
   contactId: "ข้อมูลการรับสาย",
+  code: "เลขที่เรื่อง",
   categoryId: "ประเภทบริการ",
   statusId: "สถานะ",
   ownerId: "เจ้าของเรื่อง",
@@ -326,7 +340,7 @@ function toFieldErrors(errors: Record<string, string[]> | undefined): Record<str
     const label = FIELD_LABELS[name] ?? name;
     result[name] = messages.some((m) => m.includes("maximum length"))
       ? `${label} ยาวเกินกำหนด`
-      : messages.some((m) => m.startsWith("No row with Id"))
+      : messages.some((m) => m.startsWith("No row with Id") || m.startsWith("No enabled"))
         ? `ไม่พบ${label}ที่เลือก กรุณาเลือกใหม่`
         : `${label} ไม่ถูกต้อง`;
   }
@@ -453,7 +467,7 @@ export function NewServiceForm({ token, contactId }: { token: string; contactId:
 
 ---
 
-## 5. ข้อควรรู้ (สถานะ ณ 19 พ.ย. 2026)
+## 5. ข้อควรรู้ (สถานะ ณ 15 ธ.ค. 2569)
 
 | เรื่อง | ผลกับ frontend |
 |---|---|
@@ -462,6 +476,7 @@ export function NewServiceForm({ token, contactId }: { token: string; contactId:
 | **`GetCategory` คืนทุกประเภทปนกัน** | กรอง `categoryType === "SERVICE"` เอง |
 | **ผูกกับการรับสายผ่าน `contactId`** (26 พ.ย. 2569) | ต้องบันทึกฟอร์มรับสาย (`AddNewContact`) ก่อนเปิดเรื่อง แล้วส่ง `id` ที่ได้มาเป็น `contactId` (บันทึกไว้ที่การดำเนินการรายการแรก ไม่ใช่ที่เรื่อง) เปิดเรื่องสำเร็จแล้ว `contactEnd` ของการรับสายนั้นเลื่อนเป็นเวลาบันทึกเรื่อง (27 พ.ย. 2569) |
 | **กดซ้ำ = เรื่องซ้ำ** | ปิดปุ่มระหว่างรอ response |
+| **เลือกได้เฉพาะหน่วยงานที่เปิดใช้งาน** (10 ธ.ค. 2569) | หน่วยงานที่ admin ปิดไปแล้วได้ 400 `errors.OrganizationId` ให้โหลดรายการหน่วยงานใหม่แล้วเลือกอีกครั้ง |
 | **ส่ง `code` เองได้** (27 พ.ย. 2569) | API ไม่ตรวจว่าเลขซ้ำ ถ้าส่งเลขของวันนี้ที่สูงกว่าเลขล่าสุด เลขที่ระบบสร้างครั้งถัดไปจะต่อจากเลขนั้น |
 
 ถ้า backend แก้ข้อใดข้างบน จะแจ้งและอัปเดตเอกสารนี้
