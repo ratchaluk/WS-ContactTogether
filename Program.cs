@@ -160,6 +160,8 @@ builder.Services.AddSwaggerGen(options =>
     {
         [new OpenApiSecuritySchemeReference(JwtBearerDefaults.AuthenticationScheme, document)] = [],
     });
+
+    options.SchemaFilter<SwaggerNullExampleSchemaFilter>();
 });
 
 var app = builder.Build();
@@ -167,7 +169,9 @@ var app = builder.Build();
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.UseSwagger();
+    // OpenAPI 3.1, not the 3.0 default: only 3.1 writes the "example": null of [SwaggerNullExample]
+    // (Microsoft.OpenApi drops it from 3.0). Nothing generates code from this document.
+    app.UseSwagger(o => o.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1);
     app.UseSwaggerUI();
     app.OpenSwaggerOnStart();
 }

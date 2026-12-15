@@ -33,7 +33,10 @@ dotnet run watch                    # same as dotnet run (the app ignores "watch
 Swagger UI (`/swagger`) is only mapped when `ASPNETCORE_ENVIRONMENT=Development`; both launch
 profiles set it. In Development, [Helper/SwaggerBrowserLauncher.cs](Helper/SwaggerBrowserLauncher.cs)
 logs the Swagger URL and opens it in the browser on startup. Turn that off with
-`Swagger:OpenBrowser=false` (e.g. `dotnet run -- --Swagger:OpenBrowser=false`).
+`Swagger:OpenBrowser=false` (e.g. `dotnet run -- --Swagger:OpenBrowser=false`). The document is
+OpenAPI 3.1, because only 3.1 writes the `"example": null` that `[SwaggerNullExample]`
+([Helper/SwaggerNullExample.cs](Helper/SwaggerNullExample.cs)) sets. Use that attribute on an optional
+field with a `[RegularExpression]`; otherwise Swagger UI fills its example from the pattern.
 
 [ContactTogetherApi.http](ContactTogetherApi.http) holds runnable request samples (VS / VS Code REST
 clients). Its `login` request captures the token into `@token` for the requests after it; keep new

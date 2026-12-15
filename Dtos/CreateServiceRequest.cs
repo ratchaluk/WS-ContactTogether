@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ContactTogetherApi.Helper;
 
 namespace ContactTogetherApi.Dtos;
 
@@ -14,6 +15,8 @@ public class CreateServiceRequest : ServiceFieldsRequest
     /// </summary>
     // [0-9], not \d: \d also matches Thai and other Unicode digits, which the varchar column cannot hold.
     [RegularExpression("^\\s*[0-9]{11}\\s*$", ErrorMessage = "Code must be 11 digits.")]
+    // Without it Swagger UI fills the example from the pattern, with long runs of spaces from \s*.
+    [SwaggerNullExample]
     public string? Code { get; set; }
 
     /// <summary>
