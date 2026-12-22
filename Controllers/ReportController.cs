@@ -1371,23 +1371,25 @@ public partial class ReportController : ControllerBase
         };
 
         // พนักงานที่มี Position LIKE '%Claim%' และอยู่ในกลุ่มที่ไม่ใช่ 39 (group_id <> 39)
-        var claimMembers = (
-            from emp in _db.TblEmployees
-            join uug in _db.TblEmployeeGroups
-                on emp.Id equals uug.EmployeeId
-            where EF.Functions.Like(emp.Position, "%Claim%")
+        //var claimMembers = (
+        //    from emp in _db.TblEmployees
+        //    join uug in _db.TblEmployeeGroups
+        //        on emp.Id equals uug.EmployeeId
+        //    where EF.Functions.Like(emp.Position, "%Claim%")
              //   && uug.GroupId != "39" // *ถ้าใน Entity GroupId เป็น int ให้แก้เป็น != 39
-            select emp.Id)
-            .Distinct();
+        //    select emp.Id)
+        //    .Distinct();
 
         var query =
             from c in _db.TblContacts
             join cat in _db.TblCategories
                 on c.CategoryId equals cat.Id
-            join m in claimMembers
-                on c.CreatedBy equals m
+      //      join m in claimMembers
+      //          on c.CreatedBy equals m
             where c.ContactStart >= startDay
                 && c.ContactStart < dayAfterFinish
+                && c.MenuIvr == "2"
+                && c.IsService == "F"
                 && targetRefCategories.Contains(cat.RefId)
             group new { c, cat } by c.ContactStart!.Value.Date into g
             select new
@@ -1399,6 +1401,8 @@ public partial class ReportController : ControllerBase
                 kidding_rude = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200015"),
                 kidding_silent = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200014"),
                 flood = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200018"),
+                Eng = g.Count(x => x.cat.Id == "9796F21A704945A39BD8C28C61C148CB"),
+                Chinese = g.Count(x => x.cat.Id == "C8FCACD2ADD14DE3B89BDAD457ECD487"),
                 lost_connection = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200003"),
                 wrong_number_pizza = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200017"),
                 wrong_number_other = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200016"),
@@ -1445,7 +1449,7 @@ public partial class ReportController : ControllerBase
     {
         // The report counts whole days (TblContact.ContactStart holds dates only), so the time part
         // of P_Start / P_Finish is ignored.
-                var startDay = start.Date;
+        var startDay = start.Date;
         var finishDay = finish.Date;
         var dayAfterFinish = finishDay.AddDays(1);
 
@@ -1466,17 +1470,19 @@ public partial class ReportController : ControllerBase
             join cat in _db.TblCategories
                 on c.CategoryId equals cat.Id
             // LEFT JOIN tbl_employee emp1 ON c1.Created_By = emp1.ID
-            join emp in _db.TblEmployees
-                on c.CreatedBy equals emp.Id into empGroup
-            from emp in empGroup.DefaultIfEmpty()
+            //join emp in _db.TblEmployees
+            //    on c.CreatedBy equals emp.Id into empGroup
+            //from emp in empGroup.DefaultIfEmpty()
             where c.ContactStart >= startDay
                 && c.ContactStart < dayAfterFinish
                 // IF(emp1.Position LIKE '%Claim%', 1, 2) = 2 (ตัด Claim ออก รวมกรณี NULL)
-                && (emp.Position == null || !EF.Functions.Like(emp.Position, "%Claim%"))
+                //&& (emp.Position == null || !EF.Functions.Like(emp.Position, "%Claim%"))
+                && c.IsService == "F"
+                && c.MenuIvr != "2"
                 // cat.Ref_ID IN (...)
                 && targetRefCategories.Contains(cat.RefId)
                 // EXISTS (SELECT 1 FROM users_user_group g WHERE g.user_id = c1.Created_By AND g.group_id <> 39)
-                && _db.TblEmployeeGroups.Any(g => g.EmployeeId == c.CreatedBy && g.GroupId != "39")
+                //&& _db.TblEmployeeGroups.Any(g => g.EmployeeId == c.CreatedBy && g.GroupId != "39")
             // GROUP BY contact_date (ใช้ .Date เพื่อให้ EF Core แปลเป็น SQL ได้)
             group new { c, cat } by c.ContactStart!.Value.Date into g
             select new
@@ -1488,6 +1494,8 @@ public partial class ReportController : ControllerBase
                 Kidding_Rude = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200015"),
                 Kidding_Silent = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200014"),
                 Flood = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200018"),
+                Eng = g.Count(x => x.cat.Id == "9796F21A704945A39BD8C28C61C148CB"),
+                Chinese = g.Count(x => x.cat.Id == "C8FCACD2ADD14DE3B89BDAD457ECD487"),
                 Kidding_Total = g.Count(x => x.cat.RefId == "0168B738100C4CBAB9AA45906A200001"),
                 // 2. Bad Signal / 3. Lost Connection
                 Bad_Signal = g.Count(x => x.cat.Id == "0168B738100C4CBAB9AA45906A200002"),
