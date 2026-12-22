@@ -23,6 +23,12 @@ public class ContactResponse
 
     public string? RegionName { get; set; }
 
+    /// <summary>
+    /// <c>TblContact.IsService</c>: <c>T</c> when the call type is under the "Service" group (New Service, Follow Up),
+    /// <c>F</c> otherwise. It does not mean a service was opened from this call.
+    /// </summary>
+    public string? IsService { get; set; }
+
     /// <summary>Thai local time: when the call started. Reports 05/06 count calls by its date.</summary>
     public DateTime? ContactStart { get; set; }
 

@@ -15,6 +15,9 @@
 > `contactStart` ใหม่ทุกสาย (ข้อ 5.1)
 >
 > **ปรับ 1 ธ.ค. 2569:** เพิ่ม `regionId` (ไม่บังคับ) และ response มี `regionId` / `regionName` ([GetRegionByPhoneNo.md](GetRegionByPhoneNo.md))
+>
+> **ปรับ 16 ธ.ค. 2569:** backend บันทึก `TblContact.IsService` ให้ (`T` = ประเภทสายอยู่กลุ่ม Service, `F` = Non Service)
+> และ response มี `isService` (ข้อ 3.1, 5) request ไม่เปลี่ยน
 
 ---
 
@@ -86,7 +89,7 @@
 | `contactStart` | string | – | (ไม่มีในฟอร์ม) | เวลาเริ่มรับสาย `yyyy-MM-ddTHH:mm:ss` เป็น **เวลาไทย ไม่มี timezone** (ดู 2.3) ถ้าไม่ส่งจะใช้เวลาตอนบันทึก |
 | `regionId` | string | – | (ไม่มีในฟอร์ม) | id ของภูมิภาค (`TblRegion`) ที่เปิดใช้งาน **ปกติไม่ต้องส่ง** ไม่ส่ง / `null` / `""` = backend หาจาก `contactDetail` ให้ (หาไม่พบ = `null`) ส่ง id ที่ไม่มี = 400 `errors.RegionId` |
 
-ชื่อ field ไม่สนตัวพิมพ์เล็ก/ใหญ่ ส่วนค่าอื่น server ใส่ให้เอง: `id` (UUID), `createdBy`
+ชื่อ field ไม่สนตัวพิมพ์เล็ก/ใหญ่ ส่วนค่าอื่น server ใส่ให้เอง: `id` (UUID), `isService` (จาก `categoryId` ดูข้อ 5), `createdBy`
 (พนักงานจาก token) และ `contactEnd` (เวลาที่บันทึก ถ้าเปิดเรื่องใหม่จากสายนี้จะถูกเลื่อนเป็นเวลาบันทึกเรื่อง ดูข้อ 5.1)
 
 ### 2.2 `categoryId` ต้องเป็น leaf
@@ -165,6 +168,7 @@ export function toThaiLocalIso(date: Date): string {
 | `categoryNameTh` | string \| null | ชื่อของ leaf ที่เลือก เช่น `"เด็กโทรเล่น"` |
 | `regionId` | string \| null | id ของภูมิภาค (GUID ตัวพิมพ์เล็ก) `null` = หาไม่พบ |
 | `regionName` | string \| null | เช่น `"มือถือ"`, `"กลาง"` |
+| `isService` | `"T"` \| `"F"` | `"T"` = ประเภทสายอยู่กลุ่ม Service (New Service, Follow Up), `"F"` = กลุ่ม Non Service (เพิ่ม 16 ธ.ค. 2569) **ไม่ได้แปลว่าเปิดเรื่องแล้ว** |
 | `contactStart` | string | เวลาเริ่ม (เวลาไทย ไม่มี timezone) |
 | `contactEnd` | string | เวลาที่บันทึก (เวลาไทย ไม่มี timezone) ถ้าเปิดเรื่องใหม่จากสายนี้ภายหลัง ค่าใน DB จะถูกเลื่อนเป็นเวลาบันทึกเรื่อง (ข้อ 5.1) |
 | `createdBy` | string | id ของพนักงานที่รับสาย |
@@ -179,6 +183,7 @@ export function toThaiLocalIso(date: Date): string {
   "categoryNameTh": "เด็กโทรเล่น",
   "regionId": "c47325a3-3aed-f111-8e93-96f1f7a12f5e",
   "regionName": "มือถือ",
+  "isService": "F",
   "contactStart": "2026-11-12T10:15:00",
   "contactEnd": "2026-11-12T10:16:42",
   "createdBy": "5002EEF582684F6C9DEC3A3D06D21422"
@@ -249,6 +254,7 @@ export interface ContactResponse {
   categoryNameTh: string | null;
   regionId: string | null;
   regionName: string | null;
+  isService: "T" | "F";      // กลุ่ม Service / Non Service ของ categoryId (ไม่ใช่ "เปิดเรื่องแล้ว")
   contactStart: string;
   contactEnd: string;
   createdBy: string;
@@ -448,6 +454,10 @@ export function ReceiveCallForm({ token, serviceLeafIds }: {
 - **Follow Up**: `GetContactType` ยังส่ง Follow Up มา (เปิดใช้งาน) ถ้าหน้ารับสายแสดงแค่ New Service สายที่โทรมาติดตามเรื่องเดิม
   จะถูกบันทึกเป็น New Service ถ้าอยากแยกสองแบบนี้ ให้แสดง Follow Up ด้วยเหมือนระบบเดิม (ไม่กระทบรายงานปัจจุบัน)
 - **อย่าเอา `categoryId` ของหน้านี้ไปใส่ใน `AddNewService`**: field นั้นคือประเภทบริการ คนละชุดกัน
+- **`isService`** (16 ธ.ค. 2569): backend ไล่ `categoryId` ขึ้นไปหาหัวกลุ่ม ใต้ `Service` = `"T"` หัวกลุ่มอื่น = `"F"`
+  กฎเดียวกับที่หน้ารับสายใช้เลือกปุ่ม (`serviceLeafIds` ในข้อ 4.2) และกับข้อมูลเก่าที่ถูกเติมด้วย SQL frontend ไม่ต้องส่ง
+  ค่านี้เห็นได้ใน `GET /Admin/Secret/Contacts` ([Secret.md](Secret.md)) สายที่บันทึกระหว่าง 9 ธ.ค. ถึงวันที่ deploy ตัวนี้เป็น `null`
+  จนกว่าจะเติมด้วย SQL
 - **เวลาเริ่มและเวลาจบของสาย** (`contactStart` / `contactEnd`): ดู 5.1
 
 ### 5.1 `contactStart` และ `contactEnd` (27 พ.ย. 2569)

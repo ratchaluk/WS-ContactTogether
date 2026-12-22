@@ -291,6 +291,9 @@ agent confirms the call page (before searching or opening a service, never at op
 call started, sent by the frontend), and it has no account or call-count column. `ContactEnd` is the confirm time until
 `AddNewService` moves it to the time the service is saved, as the legacy application did (only forward;
 `AddNewServiceOperations` leaves it alone, because it also runs outside a call).
+`TblContact.IsService` (since 2026-12-16) is `T` when the call type sits under the "Service" root
+(`ContactController.ServiceRootId`: New Service, Follow Up) and `F` otherwise; it does not mean a service was opened.
+`AddNewContact` writes it by the same rule the one-off SQL used for older rows; nothing writes `MenuIVR`.
 `TblAccount`/`TblAccountDetail` is the caller/contact side. In `TblAccountDetail`,
 `DetailType` is `MOBILE`/`HOME`/`OFFICE`/`FAX`/`MAIL`.
 `TblAccountDetail.RegionId` and `TblContact.RegionId` point at `TblRegion` (no FK). `Helper/RegionLookup.cs` finds it

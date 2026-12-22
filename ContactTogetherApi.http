@@ -1112,7 +1112,8 @@ Accept: text/event-stream
 # moves it to the time a service opened from this call is saved) are set by the server; contactStart is
 # optional (Thai local time, no offset/Z, defaults to now). regionId (an enabled TblRegion.Id) is optional too:
 # left out = looked up from contactDetail, null if none; unknown = 400. The 201 carries regionId / regionName.
-# 201 = the saved row with channelNameTh / categoryNameTh.
+# 201 = the saved row with channelNameTh / categoryNameTh, and isService (TblContact.IsService): "T" for a call type
+# under the Service root (New Service, Follow Up below), "F" for the Non Service ones.
 #
 # NOTE: every 201 case writes a real row. They all use contactDetail 0899999999 so the test rows can
 # be found (and removed by hand) afterwards:

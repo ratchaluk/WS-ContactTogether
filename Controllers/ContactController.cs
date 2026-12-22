@@ -18,6 +18,13 @@ public class ContactController : ControllerBase
     /// <summary>ค่า <c>TblCategory.CategoryType</c> ของประเภทการรับสาย</summary>
     private const string ContactCategoryType = "CONTACT";
 
+    /// <summary>
+    /// <c>TblCategory.Id</c> ของหัวกลุ่ม "Service" ของประเภทการรับสาย (root ที่ <c>RefId</c> ชี้ตัวเอง)
+    /// ประเภทสายที่อยู่ใต้หัวกลุ่มนี้ (New Service, Follow Up) บันทึก <c>TblContact.IsService</c> = <c>T</c> ที่เหลือ = <c>F</c>
+    /// ใช้ id ไม่ใช่ชื่อ เพราะ admin แก้ชื่อหมวดได้ ส่วนหัวกลุ่ม Non Service คือ <c>…A100002</c>
+    /// </summary>
+    private const string ServiceRootId = "0168B738100C4CBAB9AA45906A100001";
+
     /// <summary>ระยะที่ <c>ContactStart</c> ล้ำหน้านาฬิกาของ server ได้ เผื่อนาฬิกาเครื่อง client เดินไม่ตรง</summary>
     private static readonly TimeSpan AllowedClockSkew = TimeSpan.FromMinutes(1);
 
@@ -67,7 +74,7 @@ public class ContactController : ControllerBase
 
         ValidateContactStart(request.ContactStart, now);
         var channelNameTh = await FindEnabledChannelNameAsync(channelId, cancellationToken);
-        var categoryNameTh = await FindSelectableCallTypeNameAsync(categoryId, cancellationToken);
+        var (categoryNameTh, isService) = await FindSelectableCallTypeAsync(categoryId, cancellationToken);
         var regions = await RegionLookup.LoadAsync(_db, cancellationToken);
         if (!regions.TryResolve(request.RegionId, contactDetail, out var region))
         {
@@ -100,6 +107,8 @@ public class ContactController : ControllerBase
             ContactStart = contactStart,
             ContactEnd = now,
             RegionId = region?.Id,
+            // ModelState ผ่านแล้ว จึงเป็นประเภทสายที่เลือกได้และมีค่าเสมอ กฎเดียวกับที่ใช้เติมข้อมูลเดิมด้วย SQL
+            IsService = isService == true ? "T" : "F",
         };
 
         _db.TblContacts.Add(contact);
@@ -121,6 +130,7 @@ public class ContactController : ControllerBase
             CategoryNameTh = categoryNameTh,
             RegionId = region?.Id,
             RegionName = region?.Name,
+            IsService = contact.IsService,
             ContactStart = contact.ContactStart,
             ContactEnd = contact.ContactEnd,
             CreatedBy = actingEmployeeId,
@@ -174,13 +184,16 @@ public class ContactController : ControllerBase
     }
 
     /// <summary>
-    /// คืนชื่อภาษาไทยของประเภทการรับสาย ถ้าเลือกไม่ได้จะเพิ่ม validation error
+    /// คืนชื่อภาษาไทยของประเภทการรับสาย และว่าอยู่ใต้หัวกลุ่ม Service หรือไม่ (<see cref="ServiceRootId"/>)
+    /// ถ้าเลือกไม่ได้จะเพิ่ม validation error และคืน <c>(null, null)</c>
     /// ต้องเป็นรายการที่ <c>GetContactType</c> แสดงเป็น leaf คือเป็นหมวด <c>CONTACT</c> ที่เปิดใช้งาน
     /// ไม่ใช่หัวกลุ่ม ระดับแม่ทุกระดับเปิดใช้งาน และไม่มีลูกที่เปิดใช้งาน
     /// <c>TblCategory</c> รวมต้นไม้ CONTACT, SERVICE และ ACTIVITY ไว้ในตารางเดียว
     /// ถ้าตรวจแค่ว่ามี id อยู่ จะรับประเภทบริการเข้ามาได้ด้วย
     /// </summary>
-    private async Task<string?> FindSelectableCallTypeNameAsync(string categoryId, CancellationToken cancellationToken)
+    private async Task<(string? NameTh, bool? IsService)> FindSelectableCallTypeAsync(
+        string categoryId,
+        CancellationToken cancellationToken)
     {
         // มีราว 20 แถว: โหลดประเภทการรับสายที่เปิดใช้งานทั้งหมดมาครั้งเดียว แล้วไล่ต้นไม้ในหน่วยความจำ
         var callTypes = await _db.TblCategories.AsNoTracking()
@@ -188,20 +201,28 @@ public class ContactController : ControllerBase
             .Select(c => new CallTypeRow(c.Id, c.RefId, c.NameTh))
             .ToDictionaryAsync(c => c.Id, cancellationToken);
 
-        if (!IsSelectableLeaf(categoryId, callTypes))
+        if (!TryFindSelectableRoot(categoryId, callTypes, out var rootId))
         {
             ModelState.AddModelError(
                 nameof(CreateContactRequest.CategoryId),
                 $"'{categoryId}' is not a selectable call type. Use the id of a leaf from GET /ListOfValues/GetContactType.");
-            return null;
+            return (null, null);
         }
 
-        return callTypes[categoryId].NameTh;
+        return (callTypes[categoryId].NameTh, rootId == ServiceRootId);
     }
 
-    /// <summary>ตรวจว่า id เป็นประเภทการรับสายที่เลือกบันทึกได้ (leaf ที่ระดับแม่ทุกระดับเปิดใช้งาน)</summary>
-    private static bool IsSelectableLeaf(string id, IReadOnlyDictionary<string, CallTypeRow> callTypes)
+    /// <summary>
+    /// ตรวจว่า id เป็นประเภทการรับสายที่เลือกบันทึกได้ (leaf ที่ระดับแม่ทุกระดับเปิดใช้งาน)
+    /// และคืน id ของหัวกลุ่ม (root) ที่ไล่ขึ้นไปถึง
+    /// </summary>
+    private static bool TryFindSelectableRoot(
+        string id,
+        IReadOnlyDictionary<string, CallTypeRow> callTypes,
+        out string rootId)
     {
+        rootId = string.Empty;
+
         // root (RefId = Id) คือหัวกลุ่ม Service / Non Service ไม่ใช่ตัวเลือก
         if (!callTypes.TryGetValue(id, out var node) || node.RefId == node.Id)
         {
@@ -225,6 +246,7 @@ public class ContactController : ControllerBase
 
             if (parent.RefId == parent.Id)
             {
+                rootId = parent.Id;
                 return true;
             }
 
