@@ -74,6 +74,15 @@ public class ServicesController : ControllerBase
     /// ระบุตัวพนักงานจาก claim <c>sub</c> ใน token
     /// </summary>
     [HttpGet("GetInProcessServices")]
+    [EndpointSummary("เรื่องที่ฉันเป็นเจ้าของและยังไม่ปิด (แบบเดิม ไม่แบ่งหน้า)")]
+    [EndpointDescription("""
+        คืนเรื่องที่เปิดใช้งานและยังไม่ปิด (`DateClosed` ว่าง) ซึ่งผู้เรียกเป็นเจ้าของ ผู้เรียกมาจาก token
+        คืนทั้งหมดในครั้งเดียว ไม่แบ่งหน้า
+
+        หน้าแรกใช้ `Home/GetProcessingServices` แทน (แบ่งหน้าและใช้กติกา "ยังไม่ปิด" ตามประเภทสถานะ)
+
+        **ผลลัพธ์** 200 รายการเรื่อง ไม่มี = `[]` · **Error** 401 ไม่มี token
+        """)]
     [ProducesResponseType(typeof(IEnumerable<ServiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetInProcessServices(CancellationToken cancellationToken)
@@ -100,6 +109,15 @@ public class ServicesController : ControllerBase
     /// มอบหมายให้พนักงานที่เรียก ไม่ว่าใครจะเป็นเจ้าของเรื่อง ระบุตัวพนักงานจาก claim <c>sub</c> ใน token
     /// </summary>
     [HttpGet("GetPendingServices")]
+    [EndpointSummary("เรื่องที่มีงานค้างมอบให้ฉัน (แบบเดิม ไม่แบ่งหน้า)")]
+    [EndpointDescription("""
+        คืนเรื่องที่เปิดใช้งาน ซึ่งมีงาน (`TblActivity`) ที่เปิดใช้งาน ยังไม่ปิด (`DateClosed` ว่าง) และมอบให้ผู้เรียก
+        ไม่ว่าใครเป็นเจ้าของเรื่อง ผู้เรียกมาจาก token คืนทั้งหมดในครั้งเดียว ไม่แบ่งหน้า
+
+        แท็บรายการรับของหน้าแรกใช้ `Home/GetInboxServices` แทน (กติกาต่างกัน: งานที่โอนเสร็จแล้วแต่ยังไม่รับ)
+
+        **ผลลัพธ์** 200 รายการเรื่อง ไม่มี = `[]` · **Error** 401 ไม่มี token
+        """)]
     [ProducesResponseType(typeof(IEnumerable<ServiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetPendingServices(CancellationToken cancellationToken)
@@ -130,6 +148,28 @@ public class ServicesController : ControllerBase
     /// <c>SortOrder=asc</c> คืนครั้งละหนึ่งหน้า ห่อด้วย <see cref="PagedEnvelope{T}"/> พร้อมจำนวนที่ค้นเจอทั้งหมด
     /// </summary>
     [HttpGet("SearchService")]
+    [EndpointSummary("ค้นหาเรื่อง (SR) ตามเงื่อนไข แบ่งหน้า")]
+    [EndpointDescription("""
+        ค้นหาเรื่องที่เปิดใช้งาน ต้องส่งเงื่อนไขอย่างน้อย 1 ตัว และต้องตรงทุกเงื่อนไขที่ส่ง
+
+        **Query (เงื่อนไข)**
+        - `accountPhoneNo` เบอร์ของผู้ติดต่อ (ได้เรื่องของทุกคนที่ใช้เบอร์นี้) · `accountId` ผู้ติดต่อคนเดียว
+        - `serviceCode` ส่วนหนึ่งของเลขเรื่อง · `serviceSummary` ส่วนหนึ่งของสรุปเรื่อง
+        - `servicesStatus` สถานะ · `serviceType` ประเภทบริการ · `serviceTitleId` หัวข้อเรื่อง
+        - `serviceReference` ที่มาข้อมูล · `levelPriorityId` ความสำคัญ · `serviceOwner` เจ้าของเรื่อง (`ListOfValues/GetEmployee`)
+        - `organizationGroup` กระทรวง (รวมกรมในสังกัด) · `organization` หน่วยงานเดียว
+        - `serviceCreatedFrom` / `serviceCreatedTo` ช่วงวันที่สร้าง เวลาไทย รวมปลายทั้งสองด้าน
+          (`serviceCreatedTo` ที่ไม่มีเวลา = ทั้งวัน)
+
+        **Query (ลำดับและหน้า)** `sortOrder` `desc` ใหม่สุดก่อน (ค่าเริ่มต้น) / `asc`,
+        `pageNumber` เริ่มที่ 1, `pageSize` 1–200 (ค่าเริ่มต้น 20)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` พร้อมจำนวนที่พบทั้งหมด ไม่พบ = `data: []`
+
+        **Error** 400 ไม่มีเงื่อนไข หรือค่าหน้า/วันที่ไม่ถูกต้อง
+
+        เอกสารเต็ม: `docs/SearchService.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<ServiceSearchResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -351,6 +391,20 @@ public class ServicesController : ControllerBase
     /// lookup ทุกตัว และ path ของประเภทบริการและหน่วยงาน (ดู <see cref="ServiceDetailResponse"/>)
     /// </summary>
     [HttpGet("GetServiceById")]
+    [EndpointSummary("ดูรายละเอียดเรื่องหนึ่งเรื่องจาก id")]
+    [EndpointDescription("""
+        คืนเรื่องที่เปิดใช้งานหนึ่งเรื่อง สำหรับหน้ารายละเอียดเรื่อง พร้อมชื่อของทุก id (สถานะ ประเภท ช่องทาง เจ้าของ
+        ผู้ติดต่อ หน่วยงาน ระดับ ฯลฯ) และ path ของประเภทบริการและหน่วยงาน
+
+        **Query** `id` (บังคับ) = `TblService.Id` (hex 32 ตัว) ไม่ใช่เลขเรื่อง (`code`)
+
+        **ผลลัพธ์** 200 รายละเอียดเรื่อง (`contactId` ในรูปแบบ id ของ `TblContact`, เรื่องเก่า = null)
+        งานของเรื่องดูด้วย `GetServiceOperations` · เมื่อเปิดหน้านี้ให้เรียก `ReceiveService` ด้วย
+
+        **Error** 400 ไม่ได้ส่ง `id` · 404 ไม่พบเรื่อง หรือเรื่องถูกปิดใช้งาน
+
+        เอกสารเต็ม: `docs/GetServiceById.md`
+        """)]
     [ProducesResponseType(typeof(ServiceDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -620,6 +674,32 @@ public class ServicesController : ControllerBase
     /// (<c>AddNewContact</c> ใส่เวลายืนยันไว้ก่อน ค่านี้เลื่อนไปข้างหน้าเท่านั้น)
     /// </summary>
     [HttpPost("AddNewService")]
+    [EndpointSummary("เปิดเรื่องใหม่ (SR) จากสายที่รับ")]
+    [EndpointDescription("""
+        เพิ่มเรื่องใน `TblService` พร้อมงานแรก (`TblActivity` Line 1 "Call Inbound" สถานะปิด) ใน transaction เดียวกัน
+
+        **Body (บังคับ)**
+        - `serviceTitleId` หัวข้อเรื่อง จาก `ListOfValues/GetServiceTitle`
+        - `contactId` = `id` ที่ได้จาก `Contact/AddNewContact` ของสายนี้ (ส่งตามที่ได้มา ตัวพิมพ์ใหญ่)
+
+        **Body (ไม่บังคับใน API แต่หน้าจอควรบังคับ)** `categoryId`, `statusId`, `accountId`, `channelIncomingId`, `summary`
+        ทุก id ที่ส่งต้องมีอยู่จริง (ไม่งั้น 400 ที่ field นั้น) เอาค่ามาจาก `ListOfValues`:
+        `statusId` (`GetStatus`), `categoryId` (`GetCategory` ชุด `SERVICE`), `channelIncomingId`/`channelOutgoingId` (`GetChannel`),
+        `organizationId` (`GetOrganization` ต้องเปิดใช้งาน), `serviceReference` (`GetReference`), `areaId` (`GetArea`),
+        `levelSeverityId`/`levelPriorityId`/`levelSecretId` (`GetLevel` ตามประเภท), `accountId` (จาก `Account`)
+        `ownerId` ไม่ส่ง = ผู้เรียก · `callBack`: `Y` ต้องการให้โทรกลับ, `N` ไม่ต้อง, `D` สายหลุด
+        `code` ไม่ส่ง = ระบบสร้าง (`yyMMdd` ปี พ.ศ. + เลขรัน 5 หลักต่อวัน เช่น `69082500001`) ส่งเอง = ตัวเลข 11 หลัก
+
+        **วันเปิดเรื่อง** = `contactStart` ของสาย (ทุกเรื่องจากสายเดียวกันได้เวลาเดียวกัน) ไม่ได้ใช้ `dateOpened` ของ body
+        ยกเว้นสายไม่มี `contactStart` · `contactEnd` ของสายเลื่อนเป็นเวลาที่บันทึกเรื่อง
+        วันที่ทุกตัวเป็นเวลาไทย `yyyy-MM-ddTHH:mm:ss` ห้ามมี `Z`/offset
+
+        **ผลลัพธ์** 201 เรื่องที่สร้าง (`id`, `code`, …) `createdBy`/`updatedBy` มาจาก token
+
+        **Error** 400 ข้อมูลไม่ครบหรือ id ไม่มีอยู่จริง (ดู `errors`) · 401 ไม่มี token · 409 เลขเรื่องของวันนี้เต็ม
+
+        เอกสารเต็ม: `docs/AddNewService.md`
+        """)]
     [ProducesResponseType(typeof(ServiceResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -821,6 +901,30 @@ public class ServicesController : ControllerBase
     /// <see cref="LateReopenRoleNames"/> (ดูจาก claim <c>role</c> ของ token) คนอื่นได้ 403 และไม่มีอะไรถูกบันทึก
     /// </summary>
     [HttpPut("UpdateService")]
+    [EndpointSummary("แก้ไขเรื่อง ปิดเรื่อง หรือเปิดเรื่องซ้ำ")]
+    [EndpointDescription("""
+        แก้เรื่องเฉพาะ field ที่ส่งมา
+
+        **Query** `id` (บังคับ) = `TblService.Id` (ไม่ใช่เลขเรื่อง)
+
+        **Body** field เดียวกับ `AddNewService`
+        - ไม่ส่ง (`null`) = คงค่าเดิม · ส่ง `""` = ล้างค่า (ยกเว้น `serviceTitleId` ซึ่งล้างไม่ได้) · วันที่ล้างไม่ได้
+        - `dateOpened` แก้วันเปิดเรื่องได้ · `contactId` ไม่ส่ง = คงเดิม, `""` = ล้าง
+        - `organizationId` ต้องเปิดใช้งาน หรือเป็นหน่วยงานเดิมของเรื่อง
+
+        **ปิดเรื่อง** ส่ง `statusId` ที่เป็นประเภทปิด/ยกเลิก ระบบใส่ `dateClosed` ให้เอง (รับจาก client ไม่ได้)
+
+        **เปิดเรื่องซ้ำ** ส่ง `statusId` ประเภท `OPEN` ให้เรื่องที่ปิดแล้ว (พร้อม `reOpenComment` เหตุผล ไม่เกิน 100 ตัวอักษร)
+        ระบบบันทึกประวัติลง `TblReOpenService` และล้าง `dateClosed`
+        เรื่องที่ปิดไปเกิน 60 นาที เปิดซ้ำได้เฉพาะบทบาท System Admin, Supervisor หรือ Super User
+
+        **ผลลัพธ์** 200 เรื่องหลังแก้ `updated`/`updatedBy` มาจากเวลาปัจจุบันและ token
+
+        **Error** 400 ข้อมูลไม่ถูกต้องหรือ id ไม่มีอยู่จริง · 403 เปิดเรื่องที่ปิดเกิน 60 นาทีโดยไม่มีสิทธิ์ (ไม่มีอะไรถูกบันทึก)
+        · 404 ไม่พบเรื่อง หรือเรื่องถูกปิดใช้งาน
+
+        เอกสารเต็ม: `docs/UpdateService.md`
+        """)]
     [ProducesResponseType(typeof(ServiceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -1020,6 +1124,20 @@ public class ServicesController : ControllerBase
     /// พร้อมชื่อสถานะ ประเภท ผู้รับผิดชอบ เบอร์ที่รับสาย และผู้บันทึก/ผู้แก้ไข ไม่รวมไฟล์แนบ
     /// </summary>
     [HttpGet("GetServiceOperations")]
+    [EndpointSummary("รายการงาน (การดำเนินการ) ของเรื่อง")]
+    [EndpointDescription("""
+        คืนงาน (`TblActivity`) ที่เปิดใช้งานของเรื่อง เรียงตามลำดับ (`line`) งานที่ลบแล้วไม่แสดง ไม่รวมไฟล์แนบ
+
+        **Query** `serviceId` (บังคับ) = `TblService.Id`
+
+        **ผลลัพธ์** 200 รายการงาน แต่ละแถวมีชื่อสถานะและประเภทสถานะ (`statusIsType`), ชื่อประเภท, ผู้รับผิดชอบ (`ownerName`),
+        เบอร์ของสาย (`contactDetail`), ผู้บันทึก/ผู้แก้ไข และ `isReceivedText` (`รับงานแล้ว` / `รอการตอบรับ` /
+        ว่างเมื่อผู้รับเป็นคนบันทึกเอง)
+
+        **Error** 400 ไม่ได้ส่ง `serviceId` · 404 ไม่พบเรื่อง หรือเรื่องถูกปิดใช้งาน
+
+        เอกสารเต็ม: `docs/GetServiceOperations.md`
+        """)]
     [ProducesResponseType(typeof(List<ServiceOperationListItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
@@ -1122,6 +1240,21 @@ public class ServicesController : ControllerBase
     /// ให้ frontend เรียกเมื่อเปิดหน้ารายละเอียดเรื่อง เรียกซ้ำได้ (ครั้งต่อไปได้ 0) ไม่เปลี่ยน <c>Updated</c>/<c>UpdatedBy</c>
     /// </summary>
     [HttpPost("ReceiveService")]
+    [EndpointSummary("รับงาน: เอาเรื่องออกจากรายการรับของฉัน")]
+    [EndpointDescription("""
+        เปลี่ยนงานของเรื่องนี้ที่มอบให้ผู้เรียกและยังรอการตอบรับ (`IsReceived = F`) เป็นรับงานแล้ว (`T`)
+        ตามระบบเดิมที่รับงานตอนผู้รับเปิดดูเรื่อง ให้ frontend เรียกทุกครั้งที่เปิดหน้ารายละเอียดเรื่อง
+        เรียกซ้ำได้ ไม่มีงานรอรับก็ไม่ error ไม่เปลี่ยน `updated`/`updatedBy`
+
+        **Query** `id` (บังคับ) = `TblService.Id`
+
+        **ผลลัพธ์** 200 `{ serviceId, receivedCount }` (`receivedCount` = จำนวนงานที่รับในครั้งนี้ 0 = ไม่มีงานรอรับ)
+        ถ้ามากกว่า 0 แท็บอื่นของผู้เรียกจะได้ event `received` ทาง `Home/InboxStream`
+
+        **Error** 400 ไม่ได้ส่ง `id` · 404 ไม่พบเรื่อง หรือเรื่องถูกปิดใช้งาน
+
+        เอกสารเต็ม: `docs/ReceiveService.md`
+        """)]
     [ProducesResponseType(typeof(ReceiveServiceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -1182,6 +1315,29 @@ public class ServicesController : ControllerBase
     /// (ระบบเดิมใส่ให้จาก session แต่ API ไม่มี session)
     /// </summary>
     [HttpPost("AddNewServiceOperations")]
+    [EndpointSummary("เพิ่มงาน (การดำเนินการ) ให้เรื่อง หรือโอนงานให้คนอื่น")]
+    [EndpointDescription("""
+        เพิ่มงาน 1 รายการใน `TblActivity` ของเรื่องที่มีอยู่ ระบบใส่ `line` (ต่อจากงานล่าสุด) และ `code`
+        (`yyMMdd` ปี พ.ศ. + เลขรัน 5 หลักต่อวัน แยกจากเลขเรื่อง) ให้เอง
+
+        **Body**
+        - `serviceId` (บังคับ) = `TblService.Id` ไม่ใช่เลขเรื่อง
+        - `statusId` (บังคับ) สถานะของงาน จาก `ListOfValues/GetStatusByStatusTypeActivity` (ห้ามใช้สถานะของเรื่อง)
+        - `summary` (บังคับ) หัวข้องาน · `detail` รายละเอียด
+        - `contactId` (บังคับ) = `id` จาก `Contact/AddNewContact` รายงานใช้หาเบอร์ผู้ติดต่อ
+        - `categoryId` ประเภทงาน ชุด `ACTIVITY` จาก `ListOfValues/GetCategory` (ตอนนี้ต้องส่ง เพราะยังไม่มีค่าเริ่มต้น)
+        - `groupId` จาก `ListOfValues/GetEmployeeGroup` · `ownerId` ผู้รับ จาก `ListOfValues/GetEmployeeByGroup` ไม่ส่ง = ผู้เรียก
+        - `dateOpened` เวลาเริ่ม เวลาไทยไม่มี `Z` ไม่ส่ง = เวลาที่บันทึก
+
+        มอบให้คนอื่น = โอนงาน (`isReceived = F`) เรื่องจะเข้ารายการรับของผู้รับเมื่อสถานะงานเป็นประเภทปิด และผู้รับได้ event ทาง
+        `Home/InboxStream` · สถานะประเภทปิด/ยกเลิก ระบบใส่ `dateClosed` ให้เอง · กดซ้ำ = บันทึกซ้ำ
+
+        **ผลลัพธ์** 201 งานที่บันทึก
+
+        **Error** 400 ข้อมูลไม่ครบหรือ id ไม่มีอยู่จริง · 404 ไม่พบเรื่อง · 409 เลขงานของวันนี้เต็ม
+
+        เอกสารเต็ม: `docs/AddNewServiceOperations.md`
+        """)]
     [ProducesResponseType(typeof(ServiceOperationResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -1327,6 +1483,22 @@ public class ServicesController : ControllerBase
     /// <c>Updated</c>/<c>UpdatedBy</c> มาจากเวลาปัจจุบันและ token
     /// </summary>
     [HttpPut("UpdateServiceOperations")]
+    [EndpointSummary("แก้ไขงาน (การดำเนินการ) 1 รายการ")]
+    [EndpointDescription("""
+        แก้งานเฉพาะ field ที่ส่งมา (ไม่ส่ง = คงเดิม) แก้ `serviceId`, `line`, `code` ไม่ได้
+
+        **Query** `id` (บังคับ) = `id` ของงาน (GUID จาก `GetServiceOperations`)
+
+        **Body** `statusId`, `summary`, `detail`, `categoryId`, `contactId`, `ownerId`, `groupId`, `dateOpened`
+        กติกาของค่าเหมือน `AddNewServiceOperations` เปลี่ยนเป็นสถานะประเภทปิด/ยกเลิก ระบบใส่ `dateClosed` ให้เอง
+        เปลี่ยนผู้รับหรือสถานะจะแจ้งรายการรับของผู้ที่เกี่ยวข้องทาง `Home/InboxStream`
+
+        **ผลลัพธ์** 200 งานหลังแก้ `updated`/`updatedBy` มาจากเวลาปัจจุบันและ token
+
+        **Error** 400 `id` ไม่ใช่ GUID หรือข้อมูลไม่ถูกต้อง · 404 ไม่พบงาน หรือถูกลบไปแล้ว
+
+        เอกสารเต็ม: `docs/UpdateServiceOperations.md`
+        """)]
     [ProducesResponseType(typeof(ServiceOperationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -1449,6 +1621,20 @@ public class ServicesController : ControllerBase
     /// จึงลบได้ทุกคนที่ login
     /// </summary>
     [HttpDelete("DeleteServiceOperations")]
+    [EndpointSummary("ลบงาน (การดำเนินการ) 1 รายการ")]
+    [EndpointDescription("""
+        ลบแบบระบบเดิม คือปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ใน DB งานที่ลบจะหายจากทุกรายการ
+        `line` ของงานอื่นไม่เปลี่ยน ยังกู้คืนผ่าน API ไม่ได้ ตอนนี้ทุกคนที่ login ลบได้ (ยังไม่ตรวจสิทธิ์ตามบทบาท)
+        ถ้างานนั้นรอให้ใครรับอยู่ ผู้นั้นจะได้ event `removed` ทาง `Home/InboxStream`
+
+        **Query** `id` (บังคับ) = `id` ของงาน (GUID)
+
+        **ผลลัพธ์** 200 งานที่ถูกลบ
+
+        **Error** 400 `id` ไม่ใช่ GUID · 404 ไม่พบงาน หรือถูกลบไปแล้ว
+
+        เอกสารเต็ม: `docs/DeleteServiceOperations.md`
+        """)]
     [ProducesResponseType(typeof(ServiceOperationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]

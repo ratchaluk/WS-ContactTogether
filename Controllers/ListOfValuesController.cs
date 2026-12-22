@@ -33,6 +33,13 @@ public class ListOfValuesController : ControllerBase
     /// <summary>คืนรายการช่องทาง (<c>TblChannel</c>) ที่เปิดใช้งาน เป็น id และชื่อภาษาไทย</summary>
     [HttpGet("GetChannel")]
     [Authorize]
+    [EndpointSummary("รายการช่องทาง (โทรศัพท์ อีเมล ฯลฯ) สำหรับ drop-down")]
+    [EndpointDescription("""
+        คืนช่องทาง (`TblChannel`) ที่เปิดใช้งาน เป็น `id` และ `nameTh`
+        ส่ง `id` เป็น `channelId` ของ `Contact/AddNewContact` หรือ `channelIncomingId`/`channelOutgoingId` ของ `Services/AddNewService`
+
+        เอกสารเต็ม: `docs/GetChannel.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<LookupItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetChannel(CancellationToken cancellationToken)
@@ -59,6 +66,17 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetCategory")]
     [Authorize]
+    [EndpointSummary("รายการประเภททุกชุด (ประเภทบริการ / การรับสาย / งาน) แบบแบน")]
+    [EndpointDescription("""
+        คืนประเภท (`TblCategory`) ที่เปิดใช้งานของทั้ง 3 ชุดปนกัน เรียงตามชื่อ ฝั่ง client กรอง `categoryType` เอง:
+        - `SERVICE` ประเภทบริการของเรื่อง → `categoryId` ของ `Services/AddNewService`
+        - `CONTACT` ประเภทการรับสาย (ถ้าต้องการเป็นต้นไม้ ใช้ `GetContactType`)
+        - `ACTIVITY` ประเภทงาน → `categoryId` ของ `Services/AddNewServiceOperations`
+
+        ต่อเป็นต้นไม้ด้วย `refId` (ประเภทหลักมี `refId` เท่ากับ `id` ของตัวเอง)
+
+        หน้าจัดการประเภท (รวมที่ปิดใช้งาน) ใช้ `Admin/GetServiceType`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<CategoryResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetCategory(CancellationToken cancellationToken)
@@ -86,6 +104,13 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetServiceTitle")]
     [Authorize]
+    [EndpointSummary("รายการหัวข้อเรื่อง สำหรับ drop-down ตอนเปิดเรื่อง")]
+    [EndpointDescription("""
+        คืนหัวข้อเรื่อง (`TblServiceTitles`) ที่เปิดใช้งาน เป็น `id` และ `serviceTitleText` เรียงตามลำดับที่เพิ่มเข้าระบบ
+        ส่ง `id` เป็น `serviceTitleId` (บังคับ) ของ `Services/AddNewService`
+
+        เอกสารเต็ม: `docs/GetServiceTitle.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<ServiceTitleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetServiceTitle(CancellationToken cancellationToken)
@@ -111,6 +136,18 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetRegionByPhoneNo")]
     [Authorize]
+    [EndpointSummary("หาภูมิภาคของเบอร์โทร")]
+    [EndpointDescription("""
+        หาภูมิภาค (`TblRegion`) จากเลข 3 ตัวแรกของเบอร์ (`TblPhoneRegion`) เบอร์ที่ขึ้นต้นด้วย 033, 06, 08, 09 = "มือถือ"
+
+        **Query** `phoneNo` (บังคับ)
+
+        **ผลลัพธ์** 200 `{ regionId, regionName }`
+
+        **Error** 400 ไม่ได้ส่ง `phoneNo` · 404 หาภูมิภาคไม่พบ (เช่น เบอร์สั้น 1111)
+
+        เอกสารเต็ม: `docs/GetRegionByPhoneNo.md`
+        """)]
     [ProducesResponseType(typeof(RegionByPhoneNoResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -153,6 +190,17 @@ public class ListOfValuesController : ControllerBase
     /// </remarks>
     [HttpGet("GetAddressDataset")]
     [Authorize]
+    [EndpointSummary("จังหวัด อำเภอ ตำบล ทั้งหมดในครั้งเดียว (สำหรับกรอกที่อยู่)")]
+    [EndpointDescription("""
+        คืนจังหวัด อำเภอ และตำบลที่เปิดใช้งานทั้งหมด (`province`, `district`, `subdistrict`) สำหรับ drop-down ที่อยู่ 3 ตัวที่ผูกกัน
+        แต่ละรายการมี id ของระดับแม่ (`provinceId`, `districtId`) ตำบลมี `zipcode`
+        เลือกตำบลแล้วเติมอำเภอ จังหวัด และรหัสไปรษณีย์ได้ทันที รายการที่ระดับแม่ถูกปิดใช้งานจะไม่ถูกส่งมา
+
+        แคชได้: ตอบพร้อม ETag (= `version`) ส่ง `If-None-Match` ที่ตรงกันมาจะได้ 304 ไม่มี body
+
+        ชุดนี้ (`TblProvince` ฯลฯ) ใช้กรอกที่อยู่ คนละชุดกับ `GetArea` — id จากชุดนี้ส่งเป็น `areaId` ไม่ได้
+        ถ้าต้องการทีละระดับ ใช้ `GetProvince` → `GetDistrict` → `GetSubdistrict`
+        """)]
     [ProducesResponseType(typeof(AddressDatasetResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -301,6 +349,11 @@ public class ListOfValuesController : ControllerBase
     /// <summary>คืนจังหวัดที่เปิดใช้งานทั้งหมด สำหรับ drop-down ที่อยู่ตัวแรก</summary>
     [HttpGet("GetProvince")]
     [Authorize]
+    [EndpointSummary("รายการจังหวัด (สำหรับกรอกที่อยู่)")]
+    [EndpointDescription("""
+        คืนจังหวัด (`TblProvince`) ที่เปิดใช้งาน เป็น `id` (ตัวเลข) และ `name` เรียงตามชื่อ
+        ส่ง `id` ต่อให้ `GetDistrict?provinceId=` · คนละชุดกับ `GetArea` (id ส่งเป็น `areaId` ไม่ได้)
+        """)]
     [ProducesResponseType(typeof(IEnumerable<ProvinceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetProvince(CancellationToken cancellationToken)
@@ -321,6 +374,16 @@ public class ListOfValuesController : ControllerBase
     /// <summary>คืนอำเภอที่เปิดใช้งานของจังหวัดที่ระบุ (<c>TblProvince.ProvinceId</c>)</summary>
     [HttpGet("GetDistrict")]
     [Authorize]
+    [EndpointSummary("รายการอำเภอของจังหวัด (สำหรับกรอกที่อยู่)")]
+    [EndpointDescription("""
+        คืนอำเภอที่เปิดใช้งานของจังหวัดที่ระบุ
+
+        **Query** `provinceId` (บังคับ, ตัวเลข) = `id` จาก `GetProvince`
+
+        **ผลลัพธ์** 200 รายการอำเภอ จังหวัดที่ไม่มีอยู่ = `[]` · ส่ง `id` ต่อให้ `GetSubdistrict?districtId=`
+
+        **Error** 400 ไม่ได้ส่ง `provinceId` หรือไม่ใช่ตัวเลข
+        """)]
     [ProducesResponseType(typeof(IEnumerable<DistrictResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -351,6 +414,15 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetSubdistrict")]
     [Authorize]
+    [EndpointSummary("รายการตำบลของอำเภอ พร้อมรหัสไปรษณีย์ (สำหรับกรอกที่อยู่)")]
+    [EndpointDescription("""
+        คืนตำบลที่เปิดใช้งานของอำเภอที่ระบุ พร้อมรหัสไปรษณีย์ของแต่ละตำบล
+        (รหัสไปรษณีย์ผูกกับตำบล เพราะบางอำเภอมีหลายรหัส จึงเติมรหัสไปรษณีย์ตอนเลือกตำบล)
+
+        **Query** `districtId` (บังคับ, ตัวเลข) = `id` จาก `GetDistrict`
+
+        **ผลลัพธ์** 200 รายการตำบล อำเภอที่ไม่มีอยู่ = `[]` · **Error** 400 ไม่ได้ส่ง `districtId` หรือไม่ใช่ตัวเลข
+        """)]
     [ProducesResponseType(typeof(IEnumerable<SubdistrictResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -383,6 +455,13 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetAccountDetailType")]
     [Authorize]
+    [EndpointSummary("ชนิดของเบอร์/อีเมลผู้ติดต่อ (มือถือ บ้าน ที่ทำงาน แฟกซ์ อีเมล)")]
+    [EndpointDescription("""
+        รายการคงที่ 5 ค่า (ไม่ได้มาจากตาราง): `MOBILE`, `HOME`, `OFFICE`, `FAX`, `MAIL` พร้อมชื่อไทย
+        ส่ง `id` เป็น `detailType` ของ `Account/AddNewAccount`, `AddAccountDetail`, `UpdateAccountDetail`
+
+        เอกสารเต็ม: `docs/GetAccountDetailType.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<LookupItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public IActionResult GetAccountDetailType() => Ok(AccountDetailTypes.Items);
@@ -395,6 +474,21 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetArea")]
     [Authorize]
+    [EndpointSummary("รายการพื้นที่ (จังหวัด/อำเภอ/ตำบล) สำหรับ areaId")]
+    [EndpointDescription("""
+        คืนพื้นที่ (`TblArea`) ที่เปิดใช้งานของชั้นที่ระบุ แถว "ไม่ระบุ" (`isDefault = T`) ขึ้นก่อน แล้วเรียงตามชื่อ
+        ใช้ทำ drop-down 3 ตัวต่อกัน: จังหวัด → อำเภอ → ตำบล
+
+        **Query**
+        - `areaType` (บังคับ) `PROVINCE` จังหวัด / `DISTRICT` อำเภอ / `SUBDISTRICT` ตำบล
+        - `refId` เอาเฉพาะลูกของพื้นที่นั้น (อำเภอของจังหวัด หรือตำบลของอำเภอ)
+
+        **ผลลัพธ์** 200 รายการพื้นที่ ส่ง `id` ที่เลือกเป็น `areaId` ของ `Account/AddNewAccount`, `UpdateAccountById`, `Services/AddNewService`
+
+        **Error** 400 ไม่ได้ส่ง `areaType` หรือค่าไม่ถูกต้อง
+
+        เอกสารเต็ม: `docs/AreaId.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AreaResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -445,6 +539,11 @@ public class ListOfValuesController : ControllerBase
     /// <summary>คืนรายการเพศ (<c>TblGender</c>) ที่เปิดใช้งาน สำหรับ drop-down เพศ</summary>
     [HttpGet("GetGender")]
     [Authorize]
+    [EndpointSummary("รายการเพศ สำหรับ drop-down")]
+    [EndpointDescription("""
+        คืนเพศ (`TblGender`) ที่เปิดใช้งาน ส่ง `id` เป็น `genderId` ของผู้ติดต่อ (`Account`) หรือพนักงาน (`UserManagement`)
+        หน้าจัดการเพศ (รวมที่ปิดใช้งาน) ใช้ `Admin/GetGender`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<GenderResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetGender(CancellationToken cancellationToken)
@@ -471,6 +570,13 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetReference")]
     [Authorize]
+    [EndpointSummary("รายการที่มาข้อมูล สำหรับ drop-down ตอนเปิดเรื่อง")]
+    [EndpointDescription("""
+        คืนที่มาข้อมูล (`TblReference`) ที่เปิดใช้งาน ส่ง `id` เป็น `serviceReference` ของ `Services/AddNewService`
+        หรือตัวกรอง `serviceReference` ของ `Services/SearchService`
+
+        เอกสารเต็ม: `docs/GetReference.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<ReferenceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetReference(CancellationToken cancellationToken)
@@ -499,6 +605,20 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetLevel")]
     [Authorize]
+    [EndpointSummary("รายการระดับ: ความเร่งด่วน / ความสำคัญ / ชั้นความลับ")]
+    [EndpointDescription("""
+        คืนระดับ (`TblLevel`) ที่เปิดใช้งานของประเภทที่ระบุ เรียงตาม `multiplier`
+
+        **Query** `levelType` (บังคับ)
+        - `SEVERITY` ความเร่งด่วน → `levelSeverityId`
+        - `PRIORITY` ความสำคัญ → `levelPriorityId`
+        - `SECRET` ชั้นความลับ → `levelSecretId`
+        (field ของ `Services/AddNewService`)
+
+        **Error** 400 ไม่ได้ส่ง `levelType` หรือค่าไม่ถูกต้อง
+
+        เอกสารเต็ม: `docs/GetLevel.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<LevelResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -538,6 +658,18 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetStatus")]
     [Authorize]
+    [EndpointSummary("รายการสถานะของเรื่อง (หรือของงาน)")]
+    [EndpointDescription("""
+        คืนสถานะ (`TblStatus`) ที่เปิดใช้งานของชุดที่ระบุ เรียงตามชื่อ ต่อเป็นต้นไม้ด้วย `refId`
+        `isType` บอกประเภท: `OPEN` เปิด, `PENDING` รอ, `CLOSE` ปิด, `CANCEL` ยกเลิก (อย่า hard-code id ให้ดูจาก `isType`)
+
+        **Query** `statusType` ไม่ส่ง = `SERVICE` (สถานะของเรื่อง → `statusId` ของ `Services/AddNewService`/`UpdateService`)
+        หรือ `ACTIVITY` (สถานะของงาน)
+
+        **Error** 400 `statusType` ไม่ถูกต้อง
+
+        เอกสารเต็ม: `docs/GetStatus.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<StatusResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -564,6 +696,14 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetStatusByStatusTypeActivity")]
     [Authorize]
+    [EndpointSummary("รายการสถานะของงาน (การดำเนินการ)")]
+    [EndpointDescription("""
+        คืนสถานะชุด `ACTIVITY` ที่เปิดใช้งาน เรียงตามชื่อ ได้ผลเหมือน `GetStatus?statusType=ACTIVITY`
+        ส่ง `id` เป็น `statusId` ของ `Services/AddNewServiceOperations` / `UpdateServiceOperations`
+        ค่าเริ่มต้นของ drop-down ใช้แถวที่ `isDefault = T`
+
+        เอกสารเต็ม: `docs/GetStatusByStatusTypeActivity.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<StatusResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetStatusByStatusTypeActivity(CancellationToken cancellationToken) =>
@@ -592,6 +732,16 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetOrganization")]
     [Authorize]
+    [EndpointSummary("รายการหน่วยงาน (กระทรวง → กรม) สำหรับ drop-down")]
+    [EndpointDescription("""
+        คืนหน่วยงาน (`TblOrganization`) ที่เปิดใช้งานทั้งหมดในครั้งเดียว เรียงตามชื่อ เป็นต้นไม้ 2 ชั้นผ่าน `refId`:
+        กระทรวงมี `refId` เท่ากับ `id` ของตัวเอง ส่วนกรมชี้ไปที่กระทรวง
+        ส่ง `id` เป็น `organizationId` ของ `Services/AddNewService` หรือตัวกรองของ `Services/SearchService`
+
+        หน้าจัดการหน่วยงาน (รวมที่ปิดใช้งาน แบ่งหน้า) ใช้ `Admin/GetOrganization`
+
+        เอกสารเต็ม: `docs/GetOrganization.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<OrganizationResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetOrganization(CancellationToken cancellationToken)
@@ -620,6 +770,16 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetBroadcast")]
     [Authorize]
+    [EndpointSummary("ประกาศที่ผู้ login ควรเห็นวันนี้ (แถบประกาศด้านบน)")]
+    [EndpointDescription("""
+        คืนประกาศ (`TblBroadcast`) ที่เปิดใช้งาน วันนี้อยู่ระหว่าง `dateStart` ถึง `dateExpire` (รวมทั้งสองวัน ไม่มีวันหมดอายุ = ไม่หมด)
+        และไม่ได้จำกัดกลุ่ม หรือผู้เรียกอยู่ในกลุ่มที่กำหนด เรียงตามลำดับ (`seq`)
+
+        **ผลลัพธ์** 200 รายการประกาศ ไม่มี = `[]` · `isNew` = ประกาศใหม่ (4 วันแรก)
+        `descriptionTh`/`descriptionEn` เป็น HTML ที่ยังไม่ได้กรอง frontend ต้อง sanitize ก่อนแสดง
+
+        หน้าจัดการประกาศใช้ `Admin/GetBroadcast` · เอกสารเต็ม: `docs/Broadcast.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<BroadcastResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetBroadcast(CancellationToken cancellationToken)
@@ -686,6 +846,10 @@ public class ListOfValuesController : ControllerBase
     /// <summary>คืนรายการบทบาท (<c>TblRole</c>) ที่เปิดใช้งาน สำหรับ drop-down บทบาท</summary>
     [HttpGet("GetRole")]
     [Authorize]
+    [EndpointSummary("รายการบทบาท สำหรับ drop-down")]
+    [EndpointDescription("""
+        คืนบทบาท (`TblRole`) ที่เปิดใช้งาน ส่ง `id` เป็น `roleId` ของ `UserManagement/AddEmployee` / `UpdateEmployee`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<RoleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetRole(CancellationToken cancellationToken)
@@ -715,6 +879,14 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetEmployee")]
     [Authorize]
+    [EndpointSummary("รายชื่อพนักงานทั้งหมด สำหรับ drop-down เจ้าของเรื่อง")]
+    [EndpointDescription("""
+        คืนพนักงานที่เปิดใช้งาน เป็น `id` และชื่อเต็มภาษาไทย (คำนำหน้า ชื่อ นามสกุล) ไม่มีรหัสผ่านและข้อมูลส่วนตัวอื่น
+        ส่ง `id` เป็น `serviceOwner` ของ `Services/SearchService`
+        ถ้าเลือกผู้รับตามกลุ่ม ใช้ `GetEmployeeByGroup`
+
+        เอกสารเต็ม: `docs/GetEmployee.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<LookupItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetEmployee(CancellationToken cancellationToken)
@@ -749,6 +921,15 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetEmployeeGroup")]
     [Authorize]
+    [EndpointSummary("รายการกลุ่มพนักงาน สำหรับ drop-down กลุ่มในฟอร์มเพิ่มงาน")]
+    [EndpointDescription("""
+        คืนกลุ่ม (`TblUserGroup`) ที่เปิดใช้งานทั้งหมด เรียงตามชื่อ เป็น 2 ชั้นผ่าน `refId`:
+        กลุ่มหลักมี `refId` เท่ากับ `id` ของตัวเอง กลุ่มย่อยชี้ไปที่กลุ่มหลัก กลุ่มย่อยที่กลุ่มหลักถูกปิดจะไม่ถูกส่งมา
+
+        ส่ง `id` เป็น `groupId` ของ `Services/AddNewServiceOperations` และของ `GetEmployeeByGroup`
+
+        หน้าจัดการกลุ่ม (รวมที่ปิดใช้งาน) ใช้ `Admin/GetGroup` · เอกสารเต็ม: `docs/GetEmployeeGroup.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<EmployeeGroupResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetEmployeeGroup(CancellationToken cancellationToken)
@@ -782,6 +963,20 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetEmployeeByGroup")]
     [Authorize]
+    [EndpointSummary("รายชื่อพนักงานในกลุ่ม สำหรับ drop-down ผู้รับในฟอร์มเพิ่มงาน")]
+    [EndpointDescription("""
+        คืนพนักงานที่เปิดใช้งานซึ่งเป็นสมาชิกของกลุ่มนี้โดยตรง (ไม่รวมกลุ่มย่อย) เป็น `id` และชื่อเต็มภาษาไทย
+        เรียงตามชื่อ แล้วนามสกุล
+
+        **Query** `groupId` (บังคับ, ตัวเลข) = `id` จาก `GetEmployeeGroup`
+
+        **ผลลัพธ์** 200 รายการพนักงาน กลุ่มที่ไม่มีอยู่หรือถูกปิด = `[]`
+        ส่ง `id` ที่เลือกเป็น `ownerId` ของ `Services/AddNewServiceOperations`
+
+        **Error** 400 ไม่ได้ส่ง `groupId` หรือไม่ใช่ตัวเลข
+
+        เอกสารเต็ม: `docs/GetEmployeeByGroup.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<LookupItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -822,6 +1017,16 @@ public class ListOfValuesController : ControllerBase
     /// </summary>
     [HttpGet("GetContactType")]
     [Authorize]
+    [EndpointSummary("ประเภทการรับสาย เป็นต้นไม้ สำหรับ radio/drop-down ในหน้ารับสาย")]
+    [EndpointDescription("""
+        คืนประเภทการรับสาย (`TblCategory` ชุด `CONTACT`) ที่เปิดใช้งาน เป็นต้นไม้ผ่าน `children`:
+        ชั้นแรกคือกลุ่ม Service / Non Service ชั้นที่สองคือ radio ชั้นที่สามคือ drop-down ข้าง radio
+
+        ส่ง id ของรายการสุดท้ายที่เลือก (ตัวใน drop-down หรือตัว radio เองถ้าไม่มี drop-down)
+        เป็น `categoryId` ของ `Contact/AddNewContact`
+
+        เอกสารเต็ม: `docs/GetContactType.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<ContactTypeResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetContactType(CancellationToken cancellationToken)

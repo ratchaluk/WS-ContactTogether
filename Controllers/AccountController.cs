@@ -45,6 +45,26 @@ public class AccountController : ControllerBase
     /// together or not at all.
     /// </summary>
     [HttpPost("AddNewAccount")]
+    [EndpointSummary("เพิ่มผู้ติดต่อใหม่ พร้อมเบอร์โทร/อีเมล")]
+    [EndpointDescription("""
+        สร้างผู้ติดต่อ (`TblAccount`) หนึ่งคน และเบอร์โทร/อีเมลใน `contacts` (แต่ละรายการเป็น 1 แถวใน `TblAccountDetail`)
+        บันทึกพร้อมกันทั้งหมด หรือไม่บันทึกเลยถ้ามีข้อผิดพลาด
+
+        **Body**
+        - `firstnameTh` บังคับ ที่เหลือไม่บังคับ
+        - `genderId` จาก `ListOfValues/GetGender`, `areaId` จาก `ListOfValues/GetArea`
+        - `isScret` (ชื่อคอลัมน์สะกดตาม DB) = `T` เก็บเป็นความลับ ค่าเริ่มต้น `F`; `isEnable` ค่าเริ่มต้น `T`
+        - `contacts` ไม่บังคับ สูงสุด 10 รายการ รายการที่ชนิดและค่าซ้ำกันนับเป็นอันเดียว
+          `detailType` จาก `ListOfValues/GetAccountDetailType` (ว่าง = `MOBILE`)
+          `regionId` ไม่บังคับ ไม่ส่ง = ระบบหาภูมิภาคจากเบอร์ให้ (อีเมลหรือเบอร์ที่หาไม่พบ = null)
+
+        **ผลลัพธ์** 201 ผู้ติดต่อที่สร้าง พร้อม `contacts` (id และภูมิภาคของแต่ละเบอร์)
+        `createdBy`/`updatedBy` มาจาก token ไม่ใช่จาก body
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง หรือ id ของ lookup ไม่มีอยู่จริง (ดู `errors`)
+
+        เอกสารเต็ม: `docs/AddNewAccount.md`
+        """)]
     [ProducesResponseType(typeof(AccountResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -150,6 +170,19 @@ public class AccountController : ControllerBase
     /// belong to several accounts, so this returns a list.
     /// </summary>
     [HttpGet("GetAccountByPhoneNo")]
+    [EndpointSummary("หาผู้ติดต่อจากเบอร์โทร (ตรงทั้งเบอร์)")]
+    [EndpointDescription("""
+        หาผู้ติดต่อที่เปิดใช้งานซึ่งมีเบอร์ `phoneNo` (ต้องตรงทั้งเบอร์) ในเบอร์ประเภท `MOBILE`/`HOME`/`OFFICE`/`FAX`
+        ไม่รวมอีเมล เบอร์เดียวอาจเป็นของหลายคน จึงคืนเป็นรายการ คนละหนึ่งแถว เรียงตามชื่อ แล้วนามสกุล
+
+        **Query** `phoneNo` (บังคับ)
+
+        **ผลลัพธ์** 200 รายการผู้ติดต่อ (`accountId`, ชื่อเต็ม, เพศ, ที่อยู่) ไม่พบ = `[]`
+
+        **Error** 400 ไม่ได้ส่ง `phoneNo`
+
+        ค้นแบบบางส่วนของชื่อ/เบอร์/อีเมล ใช้ `GetAccounts` · เอกสารเต็ม: `docs/GetAccountByPhoneNo.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AccountByPhoneResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -205,6 +238,22 @@ public class AccountController : ControllerBase
     /// <see cref="MaxSearchResults"/> accounts.
     /// </summary>
     [HttpGet("GetAccounts")]
+    [EndpointSummary("ค้นหาผู้ติดต่อจากชื่อ นามสกุล หรือเบอร์/อีเมล/ที่อยู่")]
+    [EndpointDescription("""
+        ค้นหาผู้ติดต่อที่เปิดใช้งาน ใช้กับหน้ารับสายและช่องค้นหาผู้ติดต่อ
+        ต้องส่งอย่างน้อย 1 เงื่อนไข และต้องตรงทุกเงื่อนไขที่ส่ง ทุกตัวค้นแบบบางส่วน
+
+        **Query**
+        - `firstName` ส่วนหนึ่งของชื่อ ไทยหรืออังกฤษ
+        - `lastName` ส่วนหนึ่งของนามสกุล ไทยหรืออังกฤษ
+        - `contactInfo` ส่วนหนึ่งของที่อยู่ หรือของเบอร์/อีเมลใดก็ได้ของผู้ติดต่อ
+
+        **ผลลัพธ์** 200 ผู้ติดต่อไม่เกิน 100 คน เรียงตามชื่อ แต่ละคนมีเบอร์/อีเมลที่เปิดใช้งานทั้งหมดใน `contacts` ไม่พบ = `[]`
+
+        **Error** 400 ไม่ได้ส่งเงื่อนไขเลย
+
+        เอกสารเต็ม: `docs/GetAccounts.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AccountSearchResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -311,6 +360,19 @@ public class AccountController : ControllerBase
     /// of an old service can still be shown; <c>IsEnable</c> tells them apart.
     /// </summary>
     [HttpGet("GetAccountById")]
+    [EndpointSummary("ดูผู้ติดต่อหนึ่งคนจาก id")]
+    [EndpointDescription("""
+        คืนผู้ติดต่อหนึ่งคน (รูปแบบเดียวกับแถวของ `GetAccounts`) พร้อมชื่อเพศ และเบอร์/อีเมลที่เปิดใช้งานใน `contacts`
+        ผู้ติดต่อที่ปิดใช้งานก็ได้ด้วย เพื่อให้เปิดดูผู้ติดต่อของเรื่องเก่าได้ ดูจาก `isEnable`
+
+        **Query** `id` (บังคับ) = `accountId` ของผู้ติดต่อ
+
+        **ผลลัพธ์** 200 ผู้ติดต่อ · ใช้โหลดฟอร์มก่อนแก้ด้วย `UpdateAccountById`
+
+        **Error** 400 ไม่ได้ส่ง `id` · 404 ไม่พบผู้ติดต่อ
+
+        เอกสารเต็ม: `docs/GetAccountById.md`
+        """)]
     [ProducesResponseType(typeof(AccountSearchResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -343,6 +405,23 @@ public class AccountController : ControllerBase
     /// clock and the token; <c>Created</c>/<c>CreatedBy</c> are kept.
     /// </summary>
     [HttpPut("UpdateAccountById")]
+    [EndpointSummary("แก้ไขข้อมูลผู้ติดต่อ (ไม่รวมเบอร์/อีเมล)")]
+    [EndpointDescription("""
+        แทนที่ข้อมูลของผู้ติดต่อทั้งชุด: ชื่อ-นามสกุลไทย/อังกฤษ เพศ วันเกิด ที่อยู่ พื้นที่ รหัสไปรษณีย์ หมายเหตุ `isScret` และ `isEnable`
+
+        **Query** `id` (บังคับ) = `accountId`
+
+        **Body** field เดียวกับ `AddNewAccount` แต่ไม่สนใจ `contacts`
+        field ที่ไม่ส่งจะถูกบันทึกเป็นค่าว่าง จึงต้องส่งข้อมูลทั้งคน (เช่น ค่าที่ได้จาก `GetAccountById` แล้วแก้)
+        แก้เบอร์/อีเมลใช้ `AddAccountDetail` / `UpdateAccountDetail` / `DeleteAccountDetail`
+
+        **ผลลัพธ์** 200 ผู้ติดต่อหลังแก้ (รูปแบบเดียวกับ `GetAccountById`)
+        `updated`/`updatedBy` มาจากเวลาปัจจุบันและ token ส่วน `created`/`createdBy` คงเดิม
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบผู้ติดต่อ
+
+        เอกสารเต็ม: `docs/UpdateAccountById.md`
+        """)]
     [ProducesResponseType(typeof(AccountSearchResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -448,6 +527,24 @@ public class AccountController : ControllerBase
     /// the account with all its enabled contacts.
     /// </summary>
     [HttpPost("AddAccountDetail")]
+    [EndpointSummary("เพิ่มเบอร์โทร/อีเมลให้ผู้ติดต่อ")]
+    [EndpointDescription("""
+        เพิ่มเบอร์โทรหรืออีเมล 1 รายการ (1 แถวใน `TblAccountDetail`) ให้ผู้ติดต่อที่มีอยู่แล้ว
+
+        **Query** `accountId` (บังคับ)
+
+        **Body**
+        - `detailType` จาก `ListOfValues/GetAccountDetailType`: `MOBILE` (ค่าเริ่มต้นเมื่อว่าง), `HOME`, `OFFICE`, `FAX`, `MAIL`
+        - `detail` (บังคับ) เบอร์โทร หรืออีเมลเมื่อเป็น `MAIL`
+
+        endpoint นี้ยังไม่บันทึกภูมิภาคของเบอร์
+
+        **ผลลัพธ์** 201 ผู้ติดต่อพร้อมเบอร์/อีเมลที่เปิดใช้งานทั้งหมด
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง หรือผู้ติดต่อมีครบ 10 รายการแล้ว · 404 ไม่พบผู้ติดต่อ · 409 ผู้ติดต่อมีรายการนี้อยู่แล้ว
+
+        เอกสารเต็ม: `docs/AccountDetail.md`
+        """)]
     [ProducesResponseType(typeof(AccountSearchResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -528,6 +625,20 @@ public class AccountController : ControllerBase
     /// also gets its own <c>RegionId</c> (see <see cref="RegionLookup"/>).
     /// </summary>
     [HttpPut("UpdateAccountDetail")]
+    [EndpointSummary("แก้เบอร์โทร/อีเมล 1 รายการของผู้ติดต่อ")]
+    [EndpointDescription("""
+        เปลี่ยนชนิดและค่าของเบอร์/อีเมล 1 รายการที่เปิดใช้งาน ถ้าเบอร์เปลี่ยน ระบบหาภูมิภาคของเบอร์ใหม่ให้เอง
+
+        **Query** `id` (บังคับ) = `contacts[].id` จาก `GetAccountById`
+
+        **Body** `detailType` และ `detail` แบบเดียวกับ `AddAccountDetail`
+
+        **ผลลัพธ์** 200 ผู้ติดต่อพร้อมเบอร์/อีเมลที่เปิดใช้งานทั้งหมด
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบรายการ (หรือถูกลบไปแล้ว) · 409 ผู้ติดต่อมีค่านี้ในรายการอื่นอยู่แล้ว
+
+        เอกสารเต็ม: `docs/AccountDetail.md`
+        """)]
     [ProducesResponseType(typeof(AccountSearchResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -600,6 +711,18 @@ public class AccountController : ControllerBase
     /// system does. Returns its account with the remaining enabled contacts.
     /// </summary>
     [HttpDelete("DeleteAccountDetail")]
+    [EndpointSummary("ลบเบอร์โทร/อีเมล 1 รายการของผู้ติดต่อ")]
+    [EndpointDescription("""
+        ลบแบบระบบเดิม คือปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ใน DB แต่จะไม่แสดงในรายการเบอร์/อีเมลอีก
+
+        **Query** `id` (บังคับ) = `contacts[].id` จาก `GetAccountById`
+
+        **ผลลัพธ์** 200 ผู้ติดต่อพร้อมเบอร์/อีเมลที่ยังเปิดใช้งาน
+
+        **Error** 400 ไม่ได้ส่ง `id` · 404 ไม่พบรายการ (หรือถูกลบไปแล้ว)
+
+        เอกสารเต็ม: `docs/AccountDetail.md`
+        """)]
     [ProducesResponseType(typeof(AccountSearchResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

@@ -22,7 +22,27 @@ public partial class ReportController
     private const string PdfContentType = "application/pdf";
     private const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+    /// <summary>The part of the Swagger description that every ExportReportXX shares.</summary>
+    private const string ExportDescriptionCommon = "\n\n" + """
+        **Query** `format` (บังคับ) `xlsx` (Excel) หรือ `pdf`
+
+        **Body** เหมือน `GetReportXX` ของรายงานเดียวกัน แต่ไม่สนใจ `pageNumber`/`pageSize` ได้ทุกแถวในช่วงเวลา
+        (ข้อมูลตรงกับที่แสดงบนหน้าจอ) หน้าตาไฟล์ตามรายงานของระบบเดิม
+
+        **ผลลัพธ์** 200 ไฟล์ `application/pdf` หรือ `.xlsx` ชื่อไฟล์อยู่ใน header `Content-Disposition`
+        เช่น `Report01_20260701-20260731.xlsx` ไม่มีข้อมูลได้ไฟล์ที่เขียนว่า "ไม่พบข้อมูล"
+
+        **Error** 400 วันที่หรือ `format` ไม่ถูกต้อง · 429 มี export อื่นทำงานอยู่ครบจำนวน (ค่าเริ่มต้น 2 งาน) ให้ลองใหม่
+        · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token (ปิดไว้ระหว่างทดสอบ) ไม่ส่ง token = ช่อง "พิมพ์โดย" ในไฟล์เป็น `-`
+        ไฟล์ใหญ่ใช้เวลานาน ฝั่ง Next.js ต้องตั้ง `proxyTimeout` · เอกสารเต็ม: `docs/report-api.md` ข้อ 8
+        """;
+
     [HttpPost("ExportReport01")]
+    [EndpointSummary("Export รายงาน 01 (SR ทุกสังกัด) เป็น PDF / Excel")]
+    [EndpointDescription(
+        "ไฟล์ของ `GetReport01`: รายละเอียดข้อมูล SR สำหรับ Supervisor ทุกสังกัด" + ExportDescriptionCommon)]
     //[Authorize] // ปิดไว้ชั่วคราวระหว่างทดสอบ
     [EnableRateLimiting(ReportExportOptions.RateLimitPolicy)]
     [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, PdfContentType, XlsxContentType)]
@@ -47,6 +67,9 @@ public partial class ReportController
     }
 
     [HttpPost("ExportReport02")]
+    [EndpointSummary("Export รายงาน 02 (SR สายหลุด) เป็น PDF / Excel")]
+    [EndpointDescription(
+        "ไฟล์ของ `GetReport02`: รายละเอียดข้อมูล SR สำหรับ Supervisor ประเภทสายหลุด" + ExportDescriptionCommon)]
     //[Authorize] // ปิดไว้ชั่วคราวระหว่างทดสอบ
     [EnableRateLimiting(ReportExportOptions.RateLimitPolicy)]
     [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, PdfContentType, XlsxContentType)]
@@ -71,6 +94,9 @@ public partial class ReportController
     }
 
     [HttpPost("ExportReport03")]
+    [EndpointSummary("Export รายงาน 03 (SR Require CallBack) เป็น PDF / Excel")]
+    [EndpointDescription(
+        "ไฟล์ของ `GetReport03`: รายละเอียดข้อมูล SR สำหรับ Supervisor ประเภท Require CallBack" + ExportDescriptionCommon)]
     //[Authorize] // ปิดไว้ชั่วคราวระหว่างทดสอบ
     [EnableRateLimiting(ReportExportOptions.RateLimitPolicy)]
     [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, PdfContentType, XlsxContentType)]
@@ -96,6 +122,10 @@ public partial class ReportController
 
     /// <remarks>P_MainOrg and P_SubOrg are optional: none = every organization.</remarks>
     [HttpPost("ExportReport04")]
+    [EndpointSummary("Export รายงาน 04 (SR แยกตามหน่วยงาน) เป็น PDF / Excel")]
+    [EndpointDescription(
+        "ไฟล์ของ `GetReport04`: รายละเอียดข้อมูล SR สำหรับ Supervisor แยกตามหน่วยงาน "
+        + "(`p_MainOrg`/`p_SubOrg` ไม่บังคับ ไม่ส่ง = ทุกหน่วยงาน)" + ExportDescriptionCommon)]
     //[Authorize] // ปิดไว้ชั่วคราวระหว่างทดสอบ
     [EnableRateLimiting(ReportExportOptions.RateLimitPolicy)]
     [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, PdfContentType, XlsxContentType)]
@@ -126,6 +156,10 @@ public partial class ReportController
 
     /// <remarks>Counts whole days: only the date part of P_Start / P_Finish is used.</remarks>
     [HttpPost("ExportReport05")]
+    [EndpointSummary("Export รายงาน 05 (Non-Service ต่อวัน กด 2 Claim) เป็น PDF / Excel")]
+    [EndpointDescription(
+        "ไฟล์ของ `GetReport05`: รายงานสรุปจำนวนข้อมูลประเภท Non-Service (กด 2 Claim) "
+        + "นับทั้งวัน ใช้เฉพาะส่วนวันที่ของ `p_Start`/`p_Finish`" + ExportDescriptionCommon)]
     //[Authorize] // ปิดไว้ชั่วคราวระหว่างทดสอบ
     [EnableRateLimiting(ReportExportOptions.RateLimitPolicy)]
     [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, PdfContentType, XlsxContentType)]
@@ -151,6 +185,10 @@ public partial class ReportController
 
     /// <remarks>Counts whole days: only the date part of P_Start / P_Finish is used.</remarks>
     [HttpPost("ExportReport06")]
+    [EndpointSummary("Export รายงาน 06 (Non-Service ต่อวัน Information) เป็น PDF / Excel")]
+    [EndpointDescription(
+        "ไฟล์ของ `GetReport06`: รายงานสรุปจำนวนข้อมูลประเภท Non-Service (Information) "
+        + "นับทั้งวัน ใช้เฉพาะส่วนวันที่ของ `p_Start`/`p_Finish`" + ExportDescriptionCommon)]
     //[Authorize] // ปิดไว้ชั่วคราวระหว่างทดสอบ
     [EnableRateLimiting(ReportExportOptions.RateLimitPolicy)]
     [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, PdfContentType, XlsxContentType)]
@@ -175,6 +213,10 @@ public partial class ReportController
     }
 
     [HttpPost("ExportReport07")]
+    [EndpointSummary("Export รายงาน 07 (SR แยกตามประเภทบริการ) เป็น PDF / Excel")]
+    [EndpointDescription(
+        "ไฟล์ของ `GetReport07`: รายละเอียดข้อมูล SR สำหรับ Supervisor แยกตามประเภทบริการ "
+        + "(`p_Service` บังคับ ไม่ส่ง = 400)" + ExportDescriptionCommon)]
     //[Authorize] // ปิดไว้ชั่วคราวระหว่างทดสอบ
     [EnableRateLimiting(ReportExportOptions.RateLimitPolicy)]
     [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, PdfContentType, XlsxContentType)]

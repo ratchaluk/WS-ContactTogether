@@ -73,6 +73,24 @@ public class HomeController : ControllerBase
     /// <c>CLOSE</c> (ขั้นตอนโอนทำเสร็จแล้ว) ตามระบบเดิม เรียงตาม <c>Code</c> มากไปน้อย แบ่งหน้าที่ DB
     /// </summary>
     [HttpGet("GetInboxServices")]
+    [EndpointSummary("หน้าแรก แท็บรายการรับ: เรื่องที่ถูกโอนมาให้ฉันและยังไม่ได้รับ")]
+    [EndpointDescription("""
+        เรื่องที่ยังไม่ปิด (สถานะประเภท `OPEN`/`PENDING`) ที่มีงาน (`TblActivity`) มอบให้ผู้เรียก
+        สถานะของงานเป็นประเภท `CLOSE` (โอนเสร็จแล้ว) และยังไม่ได้รับงาน (`IsReceived = F`) ตามระบบเดิม
+        ผู้เรียกมาจาก token เรื่องจะออกจากรายการเมื่อเรียก `Services/ReceiveService`
+
+        **Query**
+        - `pageNumber` เริ่มที่ 1 (ค่าเริ่มต้น 1), `pageSize` 1–100 (ค่าเริ่มต้น 10)
+        - `lang` ภาษาของชื่อประเภทและสถานะ: `th` (ค่าเริ่มต้น) หรือ `en`
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` เรียงตามเลขเรื่องมากไปน้อย
+        แต่ละแถวมีเลขเรื่อง วันเปิด ประเภท สถานะ สรุปเรื่อง `requireCallBack`, `elapsedHours`, `isOverDue` (เปิดมาแล้ว 7 วันขึ้นไป)
+        ไม่มีเรื่อง = `data: []`
+
+        **Error** 400 `pageNumber`/`pageSize`/`lang` ไม่ถูกต้อง · 401 ไม่มี token
+
+        อัปเดตแบบ real-time ด้วย `Home/InboxStream` · เอกสารเต็ม: `docs/HomeServices.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<HomeServiceListItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -103,6 +121,20 @@ public class HomeController : ControllerBase
     /// เรียงตาม <c>Code</c> มากไปน้อย แบ่งหน้าที่ DB เรื่องที่โอนมาแต่ยังไม่รับอยู่ทั้งแท็บนี้และรายการรับ (เหมือนระบบเดิม)
     /// </summary>
     [HttpGet("GetProcessingServices")]
+    [EndpointSummary("หน้าแรก แท็บงานดำเนินการ: เรื่องที่ฉันเป็นเจ้าของและยังไม่ปิด")]
+    [EndpointDescription("""
+        เรื่องที่ยังไม่ปิด (สถานะประเภท `OPEN`/`PENDING`) ซึ่งผู้เรียกเป็นเจ้าของเรื่อง (`TblService.Owner_ID`)
+        ผู้เรียกมาจาก token เรื่องที่โอนมาแต่ยังไม่รับจะอยู่ทั้งแท็บนี้และแท็บรายการรับ (เหมือนระบบเดิม)
+
+        **Query** `pageNumber`, `pageSize` (1–100, ค่าเริ่มต้น 10), `lang` (`th`/`en`) เหมือน `GetInboxServices`
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` เรียงตามเลขเรื่องมากไปน้อย
+        แถวรูปแบบเดียวกับ `GetInboxServices` ไม่มีเรื่อง = `data: []`
+
+        **Error** 400 `pageNumber`/`pageSize`/`lang` ไม่ถูกต้อง · 401 ไม่มี token
+
+        เอกสารเต็ม: `docs/HomeServices.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<HomeServiceListItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -130,6 +162,25 @@ public class HomeController : ControllerBase
     /// Swagger "Try it out" จะค้าง เพราะ stream ไม่จบ
     /// </summary>
     [HttpGet("InboxStream")]
+    [EndpointSummary("แจ้งเตือนรายการรับแบบ real-time (Server-Sent Events)")]
+    [EndpointDescription("""
+        stream `text/event-stream` ของผู้เรียก (ใช้ `EventSource` ฝั่ง browser ผ่าน proxy ของ frontend)
+        บอกเพียงว่ารายการรับอาจเปลี่ยน ไม่ได้ส่งรายการมา ให้ frontend โหลด `Home/GetInboxServices` ใหม่เมื่อได้ event
+
+        **Event**
+        - `ready` ส่งทันทีที่ต่อติด
+        - `inbox` เมื่อรายการรับอาจเปลี่ยน `data` = `{ reason, serviceId }`
+          `reason`: `assigned` (มีงานใหม่มาให้), `updated` (งานหรือเรื่องเปลี่ยน), `removed` (งานที่รอรับถูกลบ),
+          `received` (รับงานแล้ว จากแท็บอื่นของคนเดียวกัน)
+        - `: ping` ทุก 25 วินาที กันการเชื่อมต่อถูกตัด
+
+        ปิดเองเมื่อ logout, token หรือ session หมดอายุ หรือครบ 30 นาที แล้ว `EventSource` ต่อใหม่เอง
+        การต่อ stream ไม่นับเป็นการใช้งาน จึงไม่ต่ออายุ session
+
+        **Error** 401 ไม่มี token หรือ session หมดอายุ
+
+        ปุ่ม "Try it out" ใน Swagger จะดูเหมือนค้าง เพราะ stream ไม่จบ · เอกสารเต็ม: `docs/InboxStream.md`
+        """)]
     [SkipSessionReSign] // EventSource reconnects by itself, which must not keep an idle session alive.
     [Produces("text/event-stream")]
     [ProducesResponseType(StatusCodes.Status200OK)]

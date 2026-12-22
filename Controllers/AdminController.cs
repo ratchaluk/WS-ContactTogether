@@ -43,6 +43,15 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะกลุ่มที่เลือกใช้ได้
     /// </summary>
     [HttpGet("GetGroup")]
+    [EndpointSummary("หน้าจัดการกลุ่ม: รายการกลุ่มทั้งหมด (รวมที่ปิดใช้งาน)")]
+    [EndpointDescription("""
+        คืนกลุ่มพนักงาน (`TblUserGroup`) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการแบนเรียงตามชื่อ
+        กลุ่มหลักมี `refId` เท่ากับ `id` ของตัวเอง กลุ่มย่อยชี้ไปที่กลุ่มหลัก (มีได้ 2 ชั้น)
+
+        **Query** `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+
+        drop-down ที่ต้องการเฉพาะกลุ่มที่เปิดใช้งาน ใช้ `ListOfValues/GetEmployeeGroup` · เอกสารเต็ม: `docs/Group.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<GroupResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -73,6 +82,16 @@ public class AdminController : ControllerBase
     /// ซึ่งต้องเป็นกลุ่มหลักที่เปิดใช้งาน (มีได้ 2 ชั้น) ไม่เกี่ยวกับสมาชิกของกลุ่ม
     /// </summary>
     [HttpPost("AddGroup")]
+    [EndpointSummary("เพิ่มกลุ่มพนักงาน (กลุ่มหลักหรือกลุ่มย่อย)")]
+    [EndpointDescription("""
+        เพิ่มกลุ่มที่เปิดใช้งาน ระบบออกเลข `id` (ตัวเลข) ให้เอง ไม่เกี่ยวกับสมาชิกของกลุ่ม
+        (ใส่พนักงานเข้ากลุ่มด้วย `groupIds` ของ `UserManagement/AddEmployee` / `UpdateEmployee`)
+
+        **Body** `name` (บังคับ), `isDefault` (`T`/`F`, ค่าเริ่มต้น `F`),
+        `refId` ไม่ส่ง = กลุ่มหลัก · ส่ง = กลุ่มย่อยของกลุ่มหลักนั้น (ต้องเป็นกลุ่มหลักที่เปิดใช้งาน)
+
+        **ผลลัพธ์** 201 กลุ่มที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง หรือ `refId` ไม่ใช่กลุ่มหลักที่เปิดใช้งาน
+        """)]
     [ProducesResponseType(typeof(GroupResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -132,6 +151,16 @@ public class AdminController : ControllerBase
     /// ปิดกลุ่มหลักที่ยังมีกลุ่มย่อยเปิดใช้งานอยู่ไม่ได้ (409)
     /// </summary>
     [HttpPut("UpdateGroup")]
+    [EndpointSummary("แก้ไขกลุ่มพนักงาน (ชื่อ ค่าเริ่มต้น เปิด/ปิด)")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ, ตัวเลข)
+
+        **Body** `name`, `isDefault`, `isEnable` (บังคับทุกตัว) ย้ายไปกลุ่มหลักอื่นไม่ได้
+
+        **ผลลัพธ์** 200 กลุ่มหลังแก้
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบกลุ่ม · 409 ปิดกลุ่มหลักที่ยังมีกลุ่มย่อยเปิดใช้งานอยู่
+        """)]
     [ProducesResponseType(typeof(GroupResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -156,6 +185,14 @@ public class AdminController : ControllerBase
     /// ปิดกลุ่มหลักที่ยังมีกลุ่มย่อยเปิดใช้งานอยู่ไม่ได้ (409)
     /// </summary>
     [HttpDelete("DeleteGroup")]
+    [EndpointSummary("ลบกลุ่มพนักงาน (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ลบแบบระบบเดิม คือปิดใช้งาน (`Enable = F`) แถวและสมาชิกยังอยู่ เปิดกลับด้วย `UpdateGroup`
+
+        **Query** `id` (บังคับ, ตัวเลข)
+
+        **ผลลัพธ์** 200 กลุ่มหลังปิด · **Error** 404 ไม่พบกลุ่ม · 409 กลุ่มหลักที่ยังมีกลุ่มย่อยเปิดใช้งานอยู่
+        """)]
     [ProducesResponseType(typeof(GroupResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -225,6 +262,14 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะเพศที่เปิดใช้งาน
     /// </summary>
     [HttpGet("GetGender")]
+    [EndpointSummary("หน้าจัดการเพศ: รายการเพศทั้งหมด (รวมที่ปิดใช้งาน)")]
+    [EndpointDescription("""
+        คืนเพศ (`TblGender`) ทุกแถวรวมที่ปิดใช้งาน เรียงตามชื่อ
+
+        **Query** `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+
+        drop-down ใช้ `ListOfValues/GetGender` · เอกสารเต็ม: `docs/Gender.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AdminGenderResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -254,6 +299,14 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddGender")]
+    [EndpointSummary("เพิ่มเพศ")]
+    [EndpointDescription("""
+        เพิ่มเพศที่เปิดใช้งาน
+
+        **Body** `nameTh` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย), `isDefault` (`T` = ตัวที่เป็นค่าเริ่มต้นเดิมจะกลายเป็น `F`)
+
+        **ผลลัพธ์** 201 เพศที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง
+        """)]
     [ProducesResponseType(typeof(AdminGenderResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -294,6 +347,15 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPut("UpdateGender")]
+    [EndpointSummary("แก้ไขเพศ (ชื่อ ค่าเริ่มต้น เปิด/ปิด)")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ)
+
+        **Body** `nameTh`, `isDefault`, `isEnable` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย)
+        `isDefault = T` = ตัวที่เป็นค่าเริ่มต้นเดิมจะกลายเป็น `F`
+
+        **ผลลัพธ์** 200 เพศหลังแก้ · **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminGenderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -318,6 +380,12 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateGender</c>
     /// </summary>
     [HttpDelete("DeleteGender")]
+    [EndpointSummary("ลบเพศ (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ พนักงานและผู้ติดต่อที่ใช้เพศนี้ไม่เปลี่ยน เปิดกลับด้วย `UpdateGender`
+
+        **Query** `id` (บังคับ) · **ผลลัพธ์** 200 เพศหลังปิด · **Error** 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminGenderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -392,6 +460,15 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะช่องทางที่เปิดใช้งาน
     /// </summary>
     [HttpGet("GetChannel")]
+    [EndpointSummary("หน้าจัดการช่องทาง: รายการช่องทางทั้งหมด (รวมที่ปิดใช้งาน)")]
+    [EndpointDescription("""
+        คืนช่องทาง (`TblChannel`) ทุกแถวรวมที่ปิดใช้งาน เรียงตามชื่อ พร้อม `remark`
+        (regular expression ที่ระบบเดิมใช้ตรวจข้อมูลติดต่อในหน้ารับสาย API นี้ยังไม่ได้ใช้ตรวจ)
+
+        **Query** `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+
+        drop-down ใช้ `ListOfValues/GetChannel` · เอกสารเต็ม: `docs/Channel.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AdminChannelResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -421,6 +498,15 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddChannel")]
+    [EndpointSummary("เพิ่มช่องทาง")]
+    [EndpointDescription("""
+        เพิ่มช่องทางที่เปิดใช้งาน
+
+        **Body** `nameTh` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย), `isDefault` (`T` = ตัวที่เป็นค่าเริ่มต้นเดิมจะกลายเป็น `F`),
+        `remark` regular expression สำหรับหน้ารับสาย ไม่เกิน 255 ตัวอักษร (API ไม่ตรวจว่าเป็น regex ที่ถูกต้อง)
+
+        **ผลลัพธ์** 201 ช่องทางที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง
+        """)]
     [ProducesResponseType(typeof(AdminChannelResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -463,6 +549,15 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPut("UpdateChannel")]
+    [EndpointSummary("แก้ไขช่องทาง (ชื่อ ค่าเริ่มต้น เปิด/ปิด remark)")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ)
+
+        **Body** `nameTh`, `isDefault`, `isEnable` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย),
+        `remark` (ไม่ส่ง/`null` = คงเดิม, `""` = ล้าง) · `isDefault = T` = ตัวที่เป็นค่าเริ่มต้นเดิมจะกลายเป็น `F`
+
+        **ผลลัพธ์** 200 ช่องทางหลังแก้ · **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminChannelResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -494,6 +589,13 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateChannel</c>
     /// </summary>
     [HttpDelete("DeleteChannel")]
+    [EndpointSummary("ลบช่องทาง (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่องและสายเดิมที่ใช้ช่องทางนี้ไม่เปลี่ยน
+        แต่บันทึกสายใหม่ (`Contact/AddNewContact`) ด้วยช่องทางนี้ไม่ได้ เปิดกลับด้วย `UpdateChannel`
+
+        **Query** `id` (บังคับ) · **ผลลัพธ์** 200 ช่องทางหลังปิด · **Error** 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminChannelResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -569,6 +671,17 @@ public class AdminController : ControllerBase
     /// (<c>T</c>/<c>F</c>) ต่างจาก <c>ListOfValues/GetStatus</c> ที่ส่งเฉพาะสถานะที่เปิดใช้งานของชุดเดียว
     /// </summary>
     [HttpGet("GetStatus")]
+    [EndpointSummary("หน้าจัดการสถานะ: รายการสถานะทั้งหมด (รวมที่ปิดใช้งาน)")]
+    [EndpointDescription("""
+        คืนสถานะ (`TblStatus`) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการแบน เรียงตามชุดแล้วตามชื่อ
+        แต่ละชุดมี 2 ชั้นผ่าน `refId` (สถานะหลักมี `refId` เท่ากับ `id` ของตัวเอง)
+        `isType` (`OPEN`/`PENDING`/`CLOSE`/`CANCEL`) เป็นตัวกำหนดว่าเรื่องที่ใช้สถานะนี้ยังเปิดอยู่หรือปิดแล้ว
+
+        **Query** `statusType` `SERVICE` (สถานะของเรื่อง) / `ACTIVITY` (สถานะของงาน) / ไม่ส่ง = ทั้งคู่,
+        `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+
+        **Error** 400 ค่าตัวกรองไม่ถูกต้อง · drop-down ใช้ `ListOfValues/GetStatus` · เอกสารเต็ม: `docs/Status.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AdminStatusResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -614,6 +727,20 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นในกลุ่มเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddStatus")]
+    [EndpointSummary("เพิ่มสถานะ (สถานะหลักหรือสถานะย่อย)")]
+    [EndpointDescription("""
+        เพิ่มสถานะที่เปิดใช้งาน
+
+        **Body**
+        - `statusType` (บังคับ) `SERVICE` / `ACTIVITY` · `isType` (บังคับ) `OPEN` / `PENDING` / `CLOSE` / `CANCEL`
+        - `nameTh` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย)
+        - `refId` ไม่ส่ง = สถานะหลัก · ส่ง = สถานะย่อยของสถานะหลักนั้น (ต้องเปิดใช้งานและอยู่ชุดเดียวกัน)
+        - `isDefault` `T` = ตัวที่เป็นค่าเริ่มต้นเดิมในกลุ่มเดียวกันจะกลายเป็น `F`
+
+        แก้ `statusType`, `isType`, `refId` ภายหลังไม่ได้ จึงต้องเลือกให้ถูกตั้งแต่ตอนเพิ่ม
+
+        **ผลลัพธ์** 201 สถานะที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง หรือ `refId` ใช้ไม่ได้
+        """)]
     [ProducesResponseType(typeof(AdminStatusResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -672,6 +799,18 @@ public class AdminController : ControllerBase
     /// เงื่อนไขการปิดและเปิดกลับดู <see cref="ChangeStatusAsync"/> (409)
     /// </summary>
     [HttpPut("UpdateStatus")]
+    [EndpointSummary("แก้ไขสถานะ (ชื่อ ค่าเริ่มต้น เปิด/ปิด)")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ)
+
+        **Body** `nameTh`, `isDefault`, `isEnable` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย)
+        แก้ `refId`, `statusType`, `isType` ไม่ได้ (เรื่องที่ใช้อยู่จะเปลี่ยนจากเปิดเป็นปิดโดย `dateClosed` ไม่ตาม)
+
+        **ผลลัพธ์** 200 สถานะหลังแก้
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบ · 409 ปิดสถานะหลักที่ยังมีสถานะย่อยเปิดอยู่,
+        ปิดสถานะงานประเภท `CLOSE` ตัวสุดท้าย (การเปิดเรื่องต้องใช้) หรือเปิดสถานะย่อยขณะที่สถานะหลักปิดอยู่
+        """)]
     [ProducesResponseType(typeof(AdminStatusResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -697,6 +836,14 @@ public class AdminController : ControllerBase
     /// ปิดสถานะหลักที่ยังมีสถานะย่อยเปิดใช้งานอยู่ไม่ได้ (409)
     /// </summary>
     [HttpDelete("DeleteStatus")]
+    [EndpointSummary("ลบสถานะ (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่องและงานที่ใช้สถานะนี้ไม่เปลี่ยน เปิดกลับด้วย `UpdateStatus`
+
+        **Query** `id` (บังคับ) · **ผลลัพธ์** 200 สถานะหลังปิด
+
+        **Error** 404 ไม่พบ · 409 ยังมีสถานะย่อยเปิดใช้งานอยู่ หรือเป็นสถานะงานประเภท `CLOSE` ตัวสุดท้าย
+        """)]
     [ProducesResponseType(typeof(AdminStatusResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -826,6 +973,15 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะระดับที่เปิดใช้งานของประเภทเดียว
     /// </summary>
     [HttpGet("GetLevel")]
+    [EndpointSummary("หน้าจัดการระดับ: รายการระดับทั้งหมด (รวมที่ปิดใช้งาน)")]
+    [EndpointDescription("""
+        คืนระดับ (`TblLevel`) ทุกแถวรวมที่ปิดใช้งาน เรียงตามประเภท แล้วตาม `multiplier`
+
+        **Query** `levelType` `SEVERITY` (ความเร่งด่วน) / `PRIORITY` (ความสำคัญ) / `SECRET` (ชั้นความลับ) / ไม่ส่ง = ทุกประเภท,
+        `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+
+        **Error** 400 ค่าตัวกรองไม่ถูกต้อง · drop-down ใช้ `ListOfValues/GetLevel` · เอกสารเต็ม: `docs/Level.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AdminLevelResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -871,6 +1027,16 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นของประเภทเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddLevel")]
+    [EndpointSummary("เพิ่มระดับ (ความเร่งด่วน / ความสำคัญ / ชั้นความลับ)")]
+    [EndpointDescription("""
+        เพิ่มระดับที่เปิดใช้งาน
+
+        **Body** `levelType` (บังคับ, `SEVERITY`/`PRIORITY`/`SECRET` แก้ภายหลังไม่ได้), `nameTh` (บังคับ),
+        `nameEn` (ไม่ส่ง = ใช้ชื่อไทย), `multiplier` (บังคับ, 0–999 ใช้เรียงลำดับ),
+        `isDefault` (`T` = ตัวที่เป็นค่าเริ่มต้นเดิมของประเภทเดียวกันจะกลายเป็น `F`)
+
+        **ผลลัพธ์** 201 ระดับที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง
+        """)]
     [ProducesResponseType(typeof(AdminLevelResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -914,6 +1080,15 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นของประเภทเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPut("UpdateLevel")]
+    [EndpointSummary("แก้ไขระดับ (ชื่อ multiplier ค่าเริ่มต้น เปิด/ปิด)")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ)
+
+        **Body** `nameTh`, `multiplier` (0–999), `isDefault`, `isEnable` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย)
+        แก้ `levelType` ไม่ได้ · `isDefault = T` = ตัวที่เป็นค่าเริ่มต้นเดิมของประเภทเดียวกันจะกลายเป็น `F`
+
+        **ผลลัพธ์** 200 ระดับหลังแก้ · **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminLevelResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -939,6 +1114,12 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateLevel</c>
     /// </summary>
     [HttpDelete("DeleteLevel")]
+    [EndpointSummary("ลบระดับ (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่องและบทบาทที่ใช้ระดับนี้ไม่เปลี่ยน เปิดกลับด้วย `UpdateLevel`
+
+        **Query** `id` (บังคับ) · **ผลลัพธ์** 200 ระดับหลังปิด · **Error** 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminLevelResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1016,6 +1197,16 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะประเภทที่เปิดใช้งาน
     /// </summary>
     [HttpGet("GetServiceType")]
+    [EndpointSummary("หน้าจัดการประเภท: ประเภททุกชุด (บริการ / การรับสาย / งาน) รวมที่ปิดใช้งาน")]
+    [EndpointDescription("""
+        คืนประเภท (`TblCategory`) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการแบน เรียงตามชุดแล้วตามชื่อ ต่อเป็นต้นไม้ด้วย `refId`
+        (ประเภทหลักมี `refId` เท่ากับ `id` ของตัวเอง)
+
+        **Query** `categoryType` `SERVICE` ประเภทบริการ / `CONTACT` ประเภทการรับสาย / `ACTIVITY` ประเภทงาน / ไม่ส่ง = ทุกชุด,
+        `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+
+        **Error** 400 ค่าตัวกรองไม่ถูกต้อง · drop-down ใช้ `ListOfValues/GetCategory` · เอกสารเต็ม: `docs/ServiceType.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AdminServiceTypeResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1061,6 +1252,21 @@ public class AdminController : ControllerBase
     /// ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นใต้ประเภทเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddServiceType")]
+    [EndpointSummary("เพิ่มประเภท (บริการ / การรับสาย / งาน)")]
+    [EndpointDescription("""
+        เพิ่มประเภทที่เปิดใช้งาน
+
+        **Body**
+        - `categoryType` (บังคับ) `SERVICE` / `CONTACT` / `ACTIVITY` แก้ภายหลังไม่ได้
+        - `nameTh` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย), `remark`
+        - `refId` ไม่ส่ง = ประเภทหลัก · ส่ง = อยู่ใต้ประเภทนั้น (ต้องเปิดใช้งานและอยู่ชุดเดียวกัน)
+          ความลึก: `CONTACT` ไม่เกิน 3 ชั้น (กลุ่ม → radio → drop-down), `ACTIVITY` ชั้นเดียว, `SERVICE` ไม่จำกัด
+        - `isDefault` `T` = ตัวที่เป็นค่าเริ่มต้นเดิมใต้ประเภทเดียวกันจะกลายเป็น `F`
+
+        ประเภทการรับสายที่เพิ่มใหม่จะไม่มีช่องของตัวเองในรายงาน 05/06
+
+        **ผลลัพธ์** 201 ประเภทที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง `refId` ใช้ไม่ได้ หรือลึกเกินกำหนด
+        """)]
     [ProducesResponseType(typeof(AdminServiceTypeResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1136,6 +1342,21 @@ public class AdminController : ControllerBase
     /// เงื่อนไขการปิดและเปิดกลับดู <see cref="ChangeCategoryAsync"/> (409)
     /// </summary>
     [HttpPut("UpdateServiceType")]
+    [EndpointSummary("แก้ไขประเภท (ชื่อ remark ค่าเริ่มต้น เปิด/ปิด)")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ)
+
+        **Body** `nameTh`, `isDefault`, `isEnable` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย), `remark` (ไม่ส่ง/`null` = คงเดิม)
+        แก้ `refId` และ `categoryType` ไม่ได้
+
+        ระวังการเปลี่ยนชื่อ: รายงาน 05/06 และ frontend จับคู่ชื่อของบางประเภท เปลี่ยนแล้วจะผิดโดยไม่มี error
+        (รายการอยู่ใน `docs/ServiceType.md`)
+
+        **ผลลัพธ์** 200 ประเภทหลังแก้
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบ · 409 ปิดประเภทที่ยังมีประเภทย่อยเปิดอยู่,
+        ปิดประเภท "Call - Inbound" ที่ระบบใช้กับงานแรกของทุกเรื่อง หรือเปิดประเภทย่อยขณะที่ประเภทหลักปิดอยู่
+        """)]
     [ProducesResponseType(typeof(AdminServiceTypeResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1167,6 +1388,14 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateServiceType</c> ปิดประเภทที่ยังมีประเภทย่อยเปิดใช้งานอยู่ไม่ได้ (409)
     /// </summary>
     [HttpDelete("DeleteServiceType")]
+    [EndpointSummary("ลบประเภท (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่อง สาย และงานที่ใช้ประเภทนี้ไม่เปลี่ยน เปิดกลับด้วย `UpdateServiceType`
+
+        **Query** `id` (บังคับ) · **ผลลัพธ์** 200 ประเภทหลังปิด
+
+        **Error** 404 ไม่พบ · 409 ยังมีประเภทย่อยเปิดใช้งานอยู่ หรือเป็นประเภทที่ระบบใช้กับงานแรกของทุกเรื่อง
+        """)]
     [ProducesResponseType(typeof(AdminServiceTypeResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1313,6 +1542,19 @@ public class AdminController : ControllerBase
     /// ต่างจาก <c>ListOfValues/GetOrganization</c> ที่ส่งเฉพาะที่เปิดใช้งาน ทั้งหมดในครั้งเดียว สำหรับ drop-down
     /// </summary>
     [HttpGet("GetOrganization")]
+    [EndpointSummary("หน้าจัดการหน่วยงาน: ค้นหาหน่วยงาน (รวมที่ปิดใช้งาน) แบ่งหน้า")]
+    [EndpointDescription("""
+        คืนหน่วยงาน (`TblOrganization`) รวมที่ปิดใช้งาน แบ่งหน้า เรียงเป็นกลุ่มตามชื่อกระทรวง (กระทรวงก่อน แล้วกรมของมันตามชื่อ)
+        แต่ละแถวมีชื่อกระทรวง (`refNameTh`) ในตัว
+
+        **Query**
+        - `search` ส่วนหนึ่งของชื่อ · `refId` เฉพาะกระทรวงนั้นและกรมในสังกัด · `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+        - `pageNumber` เริ่มที่ 1, `pageSize` 1–100 (ค่าเริ่มต้น 20)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` · **Error** 400 ค่าตัวกรองหรือค่าหน้าไม่ถูกต้อง
+
+        drop-down (เฉพาะที่เปิดใช้งาน ทั้งหมดในครั้งเดียว) ใช้ `ListOfValues/GetOrganization` · เอกสารเต็ม: `docs/Organization.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<AdminOrganizationListItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1414,6 +1656,16 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นในกลุ่มเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddOrganization")]
+    [EndpointSummary("เพิ่มหน่วยงาน (กระทรวง หรือกรม)")]
+    [EndpointDescription("""
+        เพิ่มหน่วยงานที่เปิดใช้งาน
+
+        **Body** `nameTh` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย), `remark`,
+        `refId` ไม่ส่ง = หน่วยงานหลัก (กระทรวง) · ส่ง = หน่วยงานย่อย (กรม) ของกระทรวงนั้น (ต้องเปิดใช้งาน มีได้ 2 ชั้น)
+        `isDefault` `T` = ตัวที่เป็นค่าเริ่มต้นเดิมในกลุ่มเดียวกันจะกลายเป็น `F`
+
+        **ผลลัพธ์** 201 หน่วยงานที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง หรือ `refId` ไม่ใช่กระทรวงที่เปิดใช้งาน
+        """)]
     [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1476,6 +1728,18 @@ public class AdminController : ControllerBase
     /// เปิดหน่วยงานย่อยกลับขณะที่หน่วยงานหลักยังปิดอยู่ไม่ได้ (409)
     /// </summary>
     [HttpPut("UpdateOrganization")]
+    [EndpointSummary("แก้ไขหน่วยงาน (ชื่อ remark ค่าเริ่มต้น เปิด/ปิด)")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ)
+
+        **Body** `nameTh`, `isDefault`, `isEnable` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย), `remark` (ไม่ส่ง/`null` = คงเดิม)
+        ย้ายไปกระทรวงอื่นไม่ได้ (แก้ `refId` ไม่ได้)
+        `isEnable = F` ของกระทรวง = ปิดกรมที่ยังเปิดอยู่ทั้งหมดด้วย (เหมือน `DeleteOrganization`)
+
+        **ผลลัพธ์** 200 หน่วยงานหลังแก้
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบ · 409 เปิดกรมกลับขณะที่กระทรวงยังปิดอยู่
+        """)]
     [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1508,6 +1772,14 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateOrganization</c> ซึ่งเปิดเฉพาะแถวนั้น หน่วยงานย่อยต้องเปิดกลับทีละตัว
     /// </summary>
     [HttpDelete("DeleteOrganization")]
+    [EndpointSummary("ลบหน่วยงาน (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่องและพนักงานที่อ้างหน่วยงานนี้ไม่เปลี่ยน
+        แต่เปิดเรื่องใหม่ด้วยหน่วยงานนี้ไม่ได้ ปิดกระทรวง = ปิดกรมที่ยังเปิดอยู่ทั้งหมดด้วยเหมือนระบบเดิม
+        เปิดกลับด้วย `UpdateOrganization` ซึ่งเปิดเฉพาะแถวนั้น กรมต้องเปิดกลับทีละตัว
+
+        **Query** `id` (บังคับ) · **ผลลัพธ์** 200 หน่วยงานหลังปิด · **Error** 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminOrganizationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1623,6 +1895,15 @@ public class AdminController : ControllerBase
     /// เพื่อกรอง ประกาศที่ผู้ใช้ควรเห็นตอนนี้อยู่ที่ <c>ListOfValues/GetBroadcast</c>
     /// </summary>
     [HttpGet("GetBroadcast")]
+    [EndpointSummary("หน้าจัดการประกาศ: ประกาศทั้งหมด (รวมที่ปิดใช้งาน)")]
+    [EndpointDescription("""
+        คืนประกาศ (`TblBroadcast`) ทุกแถวรวมที่ปิดใช้งาน พร้อมกลุ่มที่เห็น ไม่แบ่งหน้า
+        ตัวที่เปิดใช้งานขึ้นก่อนตามลำดับ (`seq`) ตามด้วยตัวที่ปิดแล้ว แก้ล่าสุดก่อน
+
+        **Query** `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+
+        ประกาศที่ผู้ใช้ควรเห็นตอนนี้ (แถบด้านบน) อยู่ที่ `ListOfValues/GetBroadcast` · เอกสารเต็ม: `docs/Broadcast.md`
+        """)]
     [ProducesResponseType(typeof(IEnumerable<AdminBroadcastResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1658,6 +1939,22 @@ public class AdminController : ControllerBase
     /// ไม่ส่ง <c>groupIds</c> หรือส่งว่าง = ทุกคนเห็น ไม่ส่ง <c>titleEn</c>/<c>descriptionEn</c> = ใช้ภาษาไทย
     /// </summary>
     [HttpPost("AddBroadcast")]
+    [EndpointSummary("เพิ่มประกาศ")]
+    [EndpointDescription("""
+        เพิ่มประกาศที่เปิดใช้งาน
+
+        **Body**
+        - `titleTh` (บังคับ, ไม่เกิน 250) · `descriptionTh` (บังคับ) HTML ไม่เกิน 50,000 ตัวอักษร
+        - `titleEn` / `descriptionEn` ไม่ส่ง = ใช้ภาษาไทย
+        - `dateStart` (บังคับ) `yyyy-MM-dd` · `dateExpire` วันสุดท้ายที่แสดง ไม่ก่อน `dateStart` ไม่ส่ง = ไม่หมดอายุ
+        - `seq` ไม่ส่ง = ต่อท้าย · ส่ง = แทรกที่ลำดับนั้น ตัวอื่นเลื่อนลง
+        - `groupIds` (เป็นข้อความ เช่น `"21"`) จาก `ListOfValues/GetEmployeeGroup` ไม่ส่ง/`[]` = ทุกคนเห็น
+        - `broadcastType`, `remark` ไม่บังคับ
+
+        ลำดับของประกาศที่เปิดอยู่ถูกเรียงใหม่เป็น 1..n ทุกครั้งที่เพิ่ม แก้ หรือลบ หลังบันทึกให้โหลด `GetBroadcast` ใหม่ทั้งรายการ
+
+        **ผลลัพธ์** 201 ประกาศที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง หรือกลุ่มไม่มี/ปิดใช้งาน
+        """)]
     [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1726,6 +2023,20 @@ public class AdminController : ControllerBase
     /// ไม่ส่ง <c>broadcastType</c>/<c>remark</c> = คงเดิม <c>isEnable = F</c> = ออกจากลำดับเหมือน <c>DeleteBroadcast</c>
     /// </summary>
     [HttpPut("UpdateBroadcast")]
+    [EndpointSummary("แก้ไขประกาศ เปิด/ปิด หรือย้ายลำดับ")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ)
+
+        **Body** เหมือน `AddBroadcast` บวก `isEnable` (บังคับ) แทนที่ทุก field ยกเว้นตัวที่ "ไม่ส่ง = คงเดิม":
+        - `seq` ไม่ส่ง = ลำดับเดิม · ส่ง = ย้ายไปลำดับนั้น
+        - `groupIds` ไม่ส่ง = กลุ่มเดิม · `[]` = ทุกคนเห็น · ส่งรายการ = แทนที่ทั้งชุด
+        - `broadcastType`, `remark` ไม่ส่ง = คงเดิม · `""` = ล้าง
+        - `dateExpire` ส่ง `null` = ไม่มีวันหมดอายุ (ถูกแทนที่ ไม่ใช่คงเดิม)
+
+        `isEnable = F` = ออกจากลำดับเหมือน `DeleteBroadcast` · `T` ให้ประกาศที่ปิดอยู่ = เปิดกลับไปต่อท้าย (หรือที่ `seq` ที่ส่ง)
+
+        **ผลลัพธ์** 200 ประกาศหลังแก้ · **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -1775,6 +2086,13 @@ public class AdminController : ControllerBase
     /// กลุ่มที่กำหนดไว้ยังอยู่ เปิดกลับด้วย <c>UpdateBroadcast</c>
     /// </summary>
     [HttpDelete("DeleteBroadcast")]
+    [EndpointSummary("ลบประกาศ (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ปิดใช้งาน (`IsEnable = F`) เหมือนระบบเดิม แถวและกลุ่มที่กำหนดไว้ยังอยู่ ประกาศออกจากลำดับ ตัวถัดไปเลื่อนขึ้น
+        ลบตัวที่ปิดอยู่แล้วก็ได้ 200 เปิดกลับด้วย `UpdateBroadcast` (`isEnable: "T"`)
+
+        **Query** `id` (บังคับ) · **ผลลัพธ์** 200 ประกาศหลังปิด · **Error** 404 ไม่พบ
+        """)]
     [ProducesResponseType(typeof(AdminBroadcastResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -2026,6 +2344,18 @@ public class AdminController : ControllerBase
     /// ทุกคอลัมน์ค่าดิบ และมีชื่อของ id แต่ละตัวคู่กัน ชื่อเป็น null ทั้งที่ id มีค่า = id นั้นไม่มีในตาราง lookup
     /// </summary>
     [HttpGet("Secret/Services")]
+    [EndpointSummary("ตรวจข้อมูล: เรื่อง (TblService) ตามที่บันทึกจริง แบ่งหน้า")]
+    [EndpointDescription("""
+        สำหรับตรวจข้อมูลแทนการเปิด SSMS (อ่านอย่างเดียว) คืนเรื่องรวมที่ปิดใช้งาน ใหม่สุดก่อน
+        ทุกคอลัมน์เป็นค่าดิบ และมีชื่อของ id แต่ละตัวคู่กัน ชื่อเป็น null ทั้งที่ id มีค่า = id นั้นไม่มีในตาราง lookup
+
+        **Query** `code` ส่วนหนึ่งของเลขเรื่อง · `createdBy` id ผู้สร้าง · `from` / `to` ช่วงวันที่สร้าง (เวลาไทย รวมปลาย)
+        · `isEnable` `T` / `F` · `pageNumber`, `pageSize` (1–100, ค่าเริ่มต้น 20)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` · **Error** 400 ค่าตัวกรองไม่ถูกต้อง หรือ `from` หลัง `to`
+
+        เอกสารเต็ม: `docs/Secret.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<SecretServiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -2087,6 +2417,18 @@ public class AdminController : ControllerBase
     /// พร้อมชื่อประเภท ช่องทาง ภูมิภาค และผู้รับสาย
     /// </summary>
     [HttpGet("Secret/Contacts")]
+    [EndpointSummary("ตรวจข้อมูล: การรับสาย (TblContact) ตามที่บันทึกจริง แบ่งหน้า")]
+    [EndpointDescription("""
+        สำหรับตรวจข้อมูลแทนการเปิด SSMS (อ่านอย่างเดียว) คืนสายที่รับ (หนึ่งแถวต่อสาย) ใหม่สุดก่อนตาม `contactStart`
+        ทุกคอลัมน์เป็นค่าดิบ พร้อมชื่อประเภท ช่องทาง ภูมิภาค และผู้รับสาย
+
+        **Query** `id` · `createdBy` id ผู้รับสาย · `from` / `to` ช่วงเวลาเริ่มสาย (เวลาไทย รวมปลาย)
+        · `isService` `T` / `F` · `pageNumber`, `pageSize` (1–100, ค่าเริ่มต้น 20)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` · **Error** 400 ค่าตัวกรองไม่ถูกต้อง หรือ `from` หลัง `to`
+
+        เอกสารเต็ม: `docs/Secret.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<SecretContactResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -2153,6 +2495,17 @@ public class AdminController : ControllerBase
     /// <c>TblActivity</c> ทุก Line (รวมที่ลบแล้ว) และ <c>TblContact</c> ทุกแถวที่เรื่องหรือ activity ชี้ไป
     /// </summary>
     [HttpGet("Secret/Service")]
+    [EndpointSummary("ตรวจข้อมูล: เรื่องเดียวแบบเต็ม พร้อมงานทุก Line และสายที่เกี่ยวข้อง")]
+    [EndpointDescription("""
+        สำหรับตรวจข้อมูลแทนการเปิด SSMS (อ่านอย่างเดียว) คืนเรื่องเดียวรวมที่ปิดใช้งาน พร้อมงาน (`TblActivity`)
+        ทุก Line รวมที่ลบแล้ว และการรับสาย (`TblContact`) ทุกแถวที่เรื่องหรืองานชี้ไป ทุกคอลัมน์เป็นค่าดิบ
+
+        **Query** ส่งอย่างใดอย่างหนึ่ง: `id` (`TblService.Id`) หรือ `code` (เลขเรื่อง)
+
+        **ผลลัพธ์** 200 รายละเอียดเรื่อง · **Error** 400 ไม่ได้ส่ง หรือส่งทั้งสองตัว · 404 ไม่พบเรื่อง
+
+        เอกสารเต็ม: `docs/Secret.md`
+        """)]
     [ProducesResponseType(typeof(SecretServiceDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

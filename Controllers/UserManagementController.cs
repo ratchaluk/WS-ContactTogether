@@ -48,6 +48,24 @@ public class UserManagementController : ControllerBase
 
     /// <summary>Creates a <c>TblEmployee</c> row and returns it without the password.</summary>
     [HttpPost("AddEmployee")]
+    [EndpointSummary("เพิ่มพนักงานใหม่ (ผู้ใช้ระบบ)")]
+    [EndpointDescription("""
+        สร้างพนักงานใน `TblEmployee` และใส่เข้ากลุ่มตาม `groupIds`
+
+        **Body (บังคับ)** `userName` (ห้ามซ้ำ), `password`, `genderId` (`ListOfValues/GetGender`), `firstnameTh`,
+        `roleId` (`ListOfValues/GetRole`)
+
+        **Body (ไม่บังคับ)** คำนำหน้า/ชื่อ/นามสกุลไทยและอังกฤษ, `birthdate`, `contactDetail`, `position`,
+        `dateHire`, `dateExpire` (เลยเวลานี้แล้ว login ไม่ได้), `organizationId`, `defaultLanguage` (ค่าเริ่มต้น `T`),
+        `defaultRowPerPage` 1–1000 (ค่าเริ่มต้น 100), `isEnable` (ค่าเริ่มต้น `T`),
+        `groupIds` กลุ่มที่เปิดใช้งาน จาก `ListOfValues/GetEmployeeGroup`
+
+        รหัสผ่านถูกเข้ารหัสแบบเดียวกับระบบเดิม (ระบบเดิมยัง login ด้วยรหัสนี้ได้) `createdBy` มาจาก token
+
+        **ผลลัพธ์** 201 พนักงานที่สร้าง ไม่มีรหัสผ่าน
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง หรือ id ของเพศ/บทบาท/หน่วยงาน/กลุ่มไม่มีอยู่จริง · 409 `userName` ซ้ำ
+        """)]
     [ProducesResponseType(typeof(EmployeeResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
@@ -138,6 +156,14 @@ public class UserManagementController : ControllerBase
     /// The employee is identified by the token's <c>sub</c> claim.
     /// </summary>
     [HttpGet("GetEmployeeProfile")]
+    [EndpointSummary("ดูโปรไฟล์ของพนักงานที่ login อยู่")]
+    [EndpointDescription("""
+        คืนข้อมูลพนักงานของผู้เรียก (จาก token) ทุกคอลัมน์ ยกเว้นรหัสผ่าน
+
+        **ผลลัพธ์** 200 ข้อมูลพนักงาน · **Error** 401 ไม่มี token · 404 ไม่พบพนักงานของ token นี้
+
+        เอกสารเต็ม: `docs/GetEmployeeProfile.md`
+        """)]
     [ProducesResponseType(typeof(EmployeeResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
@@ -170,6 +196,23 @@ public class UserManagementController : ControllerBase
     /// employees unless <c>IsEnable</c> says otherwise. See <see cref="EmployeeListRequest"/> for the filters.
     /// </summary>
     [HttpGet("GetAllEmployee")]
+    [EndpointSummary("รายการพนักงานสำหรับตารางหน้าจัดการผู้ใช้ (ค้นหา + แบ่งหน้า)")]
+    [EndpointDescription("""
+        คืนพนักงานทั้งที่เปิดและปิดใช้งาน เพิ่มล่าสุดก่อน แบ่งหน้า ไม่ส่งตัวกรอง = ทุกคน ส่งหลายตัว = ต้องตรงทุกตัว
+        ตัวกรองข้อความค้นแบบบางส่วน ไม่สนตัวพิมพ์เล็กใหญ่
+
+        **Query**
+        - `search` ส่วนหนึ่งของชื่อผู้ใช้ หรือชื่อเต็มภาษาไทย (ไม่สนช่องว่างในชื่อ)
+        - `userName`, `firstname`, `lastname` (ชื่อ/นามสกุลไทยหรืออังกฤษ)
+        - `isEnable` `T` / `F` / ไม่ส่ง = ทั้งคู่ · `groupId` สมาชิกของกลุ่มนี้โดยตรง (ไม่รวมกลุ่มย่อย)
+        - `pageNumber` เริ่มที่ 1, `pageSize` 1–100 (ค่าเริ่มต้น 20)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` แต่ละแถวมีชื่อผู้ใช้ ชื่อ ตำแหน่ง บทบาท สถานะ และกลุ่ม
+
+        **Error** 400 ค่าตัวกรองหรือค่าหน้าไม่ถูกต้อง
+
+        เอกสารเต็ม: `docs/GetAllEmployee.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<EmployeeListItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -316,6 +359,16 @@ public class UserManagementController : ControllerBase
     /// so an admin can load it into the edit form.
     /// </summary>
     [HttpGet("GetEmployeeById")]
+    [EndpointSummary("ดูพนักงานหนึ่งคนจาก id (สำหรับฟอร์มแก้ไข)")]
+    [EndpointDescription("""
+        คืนข้อมูลพนักงานหนึ่งคน ไม่มีรหัสผ่าน รวมพนักงานที่ปิดใช้งาน ใช้โหลดฟอร์มก่อนแก้ด้วย `UpdateEmployee`
+
+        **Query** `id` (บังคับ) = `TblEmployee.Id`
+
+        **ผลลัพธ์** 200 ข้อมูลพนักงาน · **Error** 400 ไม่ได้ส่ง `id` · 404 ไม่พบพนักงาน
+
+        เอกสารเต็ม: `docs/GetEmployeeById.md`
+        """)]
     [ProducesResponseType(typeof(EmployeeResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
@@ -349,6 +402,23 @@ public class UserManagementController : ControllerBase
     /// <c>groupIds</c> is sent; <c>Updated</c>/<c>UpdatedBy</c> come from the clock and the token.
     /// </summary>
     [HttpPut("UpdateEmployee")]
+    [EndpointSummary("แก้ไขข้อมูลพนักงาน (ไม่รวมชื่อผู้ใช้/รหัสผ่าน)")]
+    [EndpointDescription("""
+        แทนที่ข้อมูลที่แก้ได้ของพนักงานทั้งชุด แก้ชื่อผู้ใช้ รหัสผ่าน และรูปไม่ได้
+
+        **Query** `id` (บังคับ) = `TblEmployee.Id`
+
+        **Body** field เดียวกับ `AddEmployee` ยกเว้น `userName`/`password` field ที่ไม่ส่งจะถูกบันทึกเป็นค่าว่างหรือค่าเริ่มต้น
+        จึงต้องส่งข้อมูลทั้งคน (เช่น ค่าจาก `GetEmployeeById` แล้วแก้)
+        `groupIds` ไม่ส่ง (`null`) = กลุ่มเดิม · ส่ง `[]` = ออกจากทุกกลุ่ม · ส่งรายการ = แทนที่ทั้งหมด
+        ปิดใช้งานบัญชีของตัวเองไม่ได้
+
+        **ผลลัพธ์** 200 ข้อมูลพนักงานหลังแก้ `updated`/`updatedBy` มาจากเวลาปัจจุบันและ token
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง id ไม่มีอยู่จริง หรือปิดบัญชีตัวเอง · 404 ไม่พบพนักงาน
+
+        เอกสารเต็ม: `docs/UpdateEmployee.md`
+        """)]
     [ProducesResponseType(typeof(EmployeeResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]

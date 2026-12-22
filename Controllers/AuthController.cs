@@ -48,6 +48,24 @@ public class AuthController : ControllerBase
     /// </summary>
     [HttpPost("login")]
     [AllowAnonymous]
+    [EndpointSummary("เข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน รับ JWT")]
+    [EndpointDescription("""
+        ตรวจชื่อผู้ใช้และรหัสผ่านของพนักงาน (`TblEmployee`) แล้วออก JWT และเปิด session (`TblSession`)
+        ทุกครั้งที่ login ของพนักงานที่มีอยู่จริงจะถูกบันทึกใน `TblLoginHistory` ทั้งสำเร็จและไม่สำเร็จ
+
+        **Body** `userName`, `password` (บังคับทั้งคู่)
+
+        **ผลลัพธ์** 200 `token`, `tokenType` (`Bearer`), `expiresAtUtc`, `employeeId`, `userName`, `roleId`
+        ส่ง token ใน header `Authorization: Bearer <token>` ของทุก request (ใน Swagger: กดปุ่ม Authorize แล้ววาง token)
+
+        **อายุ session** ไม่มีการเรียก API เกิน 60 นาที = หมดอายุ (ทุกการเรียกต่ออายุให้)
+        และหมดแน่นอนที่ `expiresAtUtc` (12 ชั่วโมงหลัง login) หมดแล้วได้ 401 ต้อง login ใหม่
+
+        **Error** 401 ชื่อผู้ใช้หรือรหัสผ่านผิด บัญชีถูกปิดใช้งาน หรือบัญชีหมดอายุ (`DateExpire`)
+        · 500 บันทึก session ไม่สำเร็จ
+
+        เอกสารเต็ม: `docs/Session.md`
+        """)]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
@@ -124,6 +142,17 @@ public class AuthController : ControllerBase
     /// </summary>
     [HttpPost("hash-password")]
     [AllowAnonymous]
+    [EndpointSummary("(Development เท่านั้น) ทดสอบเข้ารหัสและตรวจรหัสผ่าน")]
+    [EndpointDescription("""
+        สำหรับนักพัฒนา: เข้ารหัส `password` แบบเดียวกับที่ระบบบันทึก และตรวจกับรหัสผ่านที่เก็บไว้ของ `userName`
+        ด้วยวิธีเดียวกับ `login` ใช้ไล่ปัญหา login ไม่ผ่าน ไม่เปิด session และไม่บันทึกประวัติ login
+
+        **Body** แบบเดียวกับ `login`
+
+        **ผลลัพธ์** 200 `hash` (รหัสผ่านที่เข้ารหัสแล้ว), `userFound`, `storedFormat` (`hash`/`plaintext`/`empty`), `matches`
+
+        นอก Development (เช่น production) ตอบ 404 เสมอ
+        """)]
     [ProducesResponseType(typeof(PasswordCheckResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> HashPassword([FromBody] LoginRequest request, CancellationToken cancellationToken)
@@ -156,6 +185,13 @@ public class AuthController : ControllerBase
     /// </summary>
     [HttpPost("logout")]
     [Authorize]
+    [EndpointSummary("ออกจากระบบ ยกเลิก token ที่ใช้อยู่")]
+    [EndpointDescription("""
+        ปิด session ของ token ใน header `Authorization` (`TblSession.ExpiresAt` = ตอนนี้)
+        หลังจากนี้ token เดิมจะได้ 401 ทุก endpoint และ `Home/InboxStream` ที่เปิดอยู่จะถูกปิด
+
+        **ผลลัพธ์** 200 ข้อความยืนยัน · **Error** 401 ไม่มี token หรือ token หมดอายุ/ออกจากระบบไปแล้ว
+        """)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)

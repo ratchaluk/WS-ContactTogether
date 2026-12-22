@@ -45,6 +45,29 @@ public class ContactController : ControllerBase
     /// <c>RegionId</c> ไม่ส่งมา = หาจากเบอร์ (<see cref="RegionLookup"/>)
     /// </summary>
     [HttpPost("AddNewContact")]
+    [EndpointSummary("บันทึกการรับสาย 1 สาย (กดยืนยันในหน้ารับสาย)")]
+    [EndpointDescription("""
+        บันทึกฟอร์มหน้ารับสายเป็น 1 แถวใน `TblContact` เรียกตอนเจ้าหน้าที่ยืนยันสาย
+        (ก่อนค้นหาหรือเปิดเรื่อง) ครั้งเดียวต่อสาย แล้วเก็บ `id` ที่ได้ไว้ส่งเป็น `contactId`
+        ของ `Services/AddNewService` และ `Services/AddNewServiceOperations`
+
+        **Body**
+        - `contactDetail` (บังคับ) เบอร์ที่โทรเข้า หรือข้อมูลติดต่อของช่องทางที่เลือก
+        - `channelId` (บังคับ) ช่องทางที่เปิดใช้งาน จาก `ListOfValues/GetChannel`
+        - `categoryId` (บังคับ) ประเภทการรับสาย: id ของรายการสุดท้ายที่เลือกใน `ListOfValues/GetContactType`
+          (ตัวเลือกใน drop-down หรือตัว radio เองถ้าไม่มี drop-down)
+        - `contactStart` เวลาที่เริ่มรับสาย เวลาไทยไม่มี `Z`/offset เช่น `2026-11-12T10:15:00` ห้ามเป็นอนาคต
+          ไม่ส่ง = เวลาที่บันทึก รายงาน 05/06 นับสายตามวันที่ของค่านี้
+        - `regionId` ไม่ส่ง = หาภูมิภาคจากเบอร์ให้เอง
+
+        **ผลลัพธ์** 201 แถวที่บันทึก: `id` (hex 32 ตัวพิมพ์ใหญ่), ชื่อช่องทาง/ประเภท/ภูมิภาค,
+        `isService` (`T` เมื่อประเภทอยู่ใต้กลุ่ม Service) ส่วน `contactEnd` = เวลาที่บันทึก
+        (ถ้าเปิดเรื่องจากสายนี้ `AddNewService` จะเลื่อนเป็นเวลาบันทึกเรื่อง)
+
+        **Error** 400 ข้อมูลไม่ครบ/ไม่ถูกต้อง ช่องทางหรือประเภทไม่มีหรือปิดใช้งาน หรือเลือกประเภทที่ยังมีรายการย่อย
+
+        เอกสารเต็ม: `docs/AddNewContact.md`
+        """)]
     [ProducesResponseType(typeof(ContactResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]

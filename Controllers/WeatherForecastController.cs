@@ -12,6 +12,8 @@ public class WeatherForecastController : ControllerBase
     ];
 
     [HttpGet(Name = "GetWeatherForecast")]
+    [EndpointSummary("(ไม่ได้ใช้) โค้ดตัวอย่างจาก template รอลบ")]
+    [EndpointDescription("คืนพยากรณ์อากาศสุ่ม 5 วัน เป็นโค้ดตัวอย่างที่ติดมากับ template ของ ASP.NET Core ไม่เกี่ยวกับระบบ ห้ามใช้")]
     public IEnumerable<WeatherForecast> Get()
     {
         return Enumerable.Range(1, 5).Select(index => new WeatherForecast

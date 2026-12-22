@@ -51,12 +51,23 @@ public class HelperController : ControllerBase
 
     /// <summary>Confirms the service is running; does not touch the database.</summary>
     [HttpGet("ping")]
+    [EndpointSummary("ตรวจว่า API ทำงานอยู่ (ไม่แตะฐานข้อมูล)")]
+    [EndpointDescription("""
+        ไม่ต้องใช้ token ตอบ 200 `บริการพร้อมใช้งาน` เสมอถ้า API ยังทำงาน ไม่ได้ตรวจฐานข้อมูล
+        (ตรวจฐานข้อมูลใช้ `Helper/db` หรือ `Helper/health`)
+        """)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status200OK)]
     public IActionResult Ping() =>
         Ok(new MessageResponse(StatusCodes.Status200OK, "บริการพร้อมใช้งาน"));
 
     /// <summary>Tests that the application can reach the SQL Server database.</summary>
     [HttpGet("db")]
+    [EndpointSummary("ตรวจการเชื่อมต่อฐานข้อมูล SQL Server")]
+    [EndpointDescription("""
+        ไม่ต้องใช้ token ลองเชื่อมต่อฐานข้อมูล
+
+        **ผลลัพธ์** 200 `เชื่อมต่อฐานข้อมูลสำเร็จ` · 503 `ไม่สามารถเชื่อมต่อฐานข้อมูลได้`
+        """)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> TestDbConnection(CancellationToken cancellationToken)
@@ -87,6 +98,14 @@ public class HelperController : ControllerBase
     /// server/database clock skew shows up directly in the results.
     /// </summary>
     [HttpGet("time")]
+    [EndpointSummary("ดูเวลาและ time zone ของ server และเวลาของฐานข้อมูล")]
+    [EndpointDescription("""
+        ไม่ต้องใช้ token ใช้ตรวจว่าเวลาของ server และฐานข้อมูลตรงกันและเป็นเวลาไทย
+        เพราะระบบเก็บและกรองวันเวลาเป็นเวลาไทยโดยไม่แปลง time zone
+
+        **ผลลัพธ์** 200 `serverLocal`, `serverUtc`, `timeZone`, `utcOffset`, `databaseTime`
+        (`databaseTime` = null เมื่อต่อฐานข้อมูลไม่ได้)
+        """)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<IActionResult> Time(CancellationToken cancellationToken)
     {
@@ -124,6 +143,17 @@ public class HelperController : ControllerBase
     /// (RequestAborted). Note: Swagger "Try it out" will appear to hang because the stream is endless.
     /// </summary>
     [HttpGet("time/stream")]
+    [EndpointSummary("นาฬิกา server แบบ real-time (Server-Sent Events)")]
+    [EndpointDescription("""
+        ไม่ต้องใช้ token ส่งเวลา server เป็น `text/event-stream` (ใช้ `EventSource` ฝั่ง browser)
+        ทุก `intervalMs` มิลลิวินาที (ค่าเริ่มต้น 1000 ปรับให้อยู่ในช่วง 250–60000)
+        แต่ละครั้งเป็น `event: time` ที่ `data` มี `iso`, `serverLocal`, `serverUtc`, `unixMs`, `timeZone`, `utcOffset`
+        stream ไม่จบเอง ปิดเมื่อ client ตัดการเชื่อมต่อ
+
+        ปุ่ม "Try it out" ใน Swagger จะดูเหมือนค้าง เพราะ stream ไม่จบ
+
+        เอกสารเต็ม: `docs/helper-time-stream-nextjs.md`
+        """)]
     [Produces("text/event-stream")]
     public async Task TimeStream([FromQuery] int? intervalMs, CancellationToken cancellationToken)
     {
@@ -167,6 +197,13 @@ public class HelperController : ControllerBase
 
     /// <summary>Reports the deployed build and hosting environment.</summary>
     [HttpGet("version")]
+    [EndpointSummary("ดูเวอร์ชันของ API ที่ deploy อยู่")]
+    [EndpointDescription("""
+        ไม่ต้องใช้ token
+
+        **ผลลัพธ์** 200 `version`, `informationalVersion`, `environment` (เช่น `Development`/`Production`),
+        `startedAtUtc` (เวลาที่ process เริ่มทำงาน)
+        """)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public IActionResult Version()
     {
@@ -189,6 +226,15 @@ public class HelperController : ControllerBase
     /// </summary>
     [HttpGet("whoami")]
     [Authorize]
+    [EndpointSummary("ดูข้อมูลใน token ของผู้เรียก")]
+    [EndpointDescription("""
+        ต้องใช้ token คืน claim ที่ถอดจาก token ใช้ตรวจว่า login เป็นใคร
+
+        **ผลลัพธ์** 200 `sub` (id พนักงาน), `name` (ชื่อผู้ใช้), `role` (id บทบาท), `org` (id หน่วยงาน),
+        `lang` (ภาษาเริ่มต้น), `jti` (id ของ session), `exp` (เวลาหมดอายุ, Unix seconds)
+
+        **Error** 401 ไม่มี token หรือ session หมดอายุ
+        """)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public IActionResult WhoAmI() =>
@@ -205,6 +251,13 @@ public class HelperController : ControllerBase
 
     /// <summary>Aggregate health check for load balancers / monitoring: service plus database.</summary>
     [HttpGet("health")]
+    [EndpointSummary("ตรวจสุขภาพระบบ (API + ฐานข้อมูล) สำหรับ load balancer / monitoring")]
+    [EndpointDescription("""
+        ไม่ต้องใช้ token
+
+        **ผลลัพธ์** 200 เมื่อทุกส่วนปกติ หรือ 503 เมื่อฐานข้อมูลใช้ไม่ได้ body มี
+        `status`, `service`, `database` เป็น `Healthy`/`Unhealthy`
+        """)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Health(CancellationToken cancellationToken)

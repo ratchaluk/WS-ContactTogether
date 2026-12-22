@@ -160,6 +160,9 @@ builder.Services.AddSwaggerGen(options =>
     {
         [new OpenApiSecuritySchemeReference(JwtBearerDefaults.AuthenticationScheme, document)] = [],
     });
+
+    // Each action's own description comes from its [EndpointSummary]/[EndpointDescription].
+    options.DocumentFilter<SwaggerTagDescriptions>();
 });
 
 var app = builder.Build();

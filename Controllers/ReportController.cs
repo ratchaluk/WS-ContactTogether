@@ -33,6 +33,23 @@ public partial class ReportController : ControllerBase
 
 
     [HttpPost("GetReport01")]
+    [EndpointSummary("รายงาน 01: รายละเอียด SR ทุกสังกัด")]
+    [EndpointDescription("""
+        "รายละเอียดข้อมูล SR สำหรับ Supervisor ทุกสังกัด" เรื่องที่สร้าง (`TblService.Created`) ในช่วงเวลา
+        ไม่รวมเรื่องที่ถูกลบ และไม่รวมสถานะกลุ่ม "ยกเลิก" (ยกเลิก โทรผิด โทรเล่น สายหลุด ทำซ้ำ ฯลฯ) เรียงตามเลขเรื่อง
+
+        **Body**
+        - `p_Start`, `p_Finish` (บังคับ) เวลาไทย `yyyy-MM-ddTHH:mm:ss` (วินาทีไม่บังคับ) ห้ามมี `Z`/offset
+          ห้ามใช้ปี พ.ศ. รวมค่าปลายทั้งสองด้าน `p_Finish` ต้องไม่ก่อน `p_Start`
+        - `pageNumber` เริ่มที่ 1, `pageSize` 1–200 (ค่าเริ่มต้น 20)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` ไม่มีข้อมูล = `data: []`
+        `message` เป็นข้อความไทยแสดงผู้ใช้ได้ (`พบข้อมูล N รายการ` / `ไม่พบข้อมูล`)
+
+        **Error** 400 วันที่ผิดรูปแบบ/สลับกัน หรือค่าหน้าผิด · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport01` · เอกสารเต็ม: `docs/report-api.md`, `docs/GetReport01-07-08.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<ServiceRequestReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
@@ -148,6 +165,19 @@ public partial class ReportController : ControllerBase
     }
 
     [HttpPost("GetReport02")]
+    [EndpointSummary("รายงาน 02: รายละเอียด SR ประเภทสายหลุด")]
+    [EndpointDescription("""
+        "รายละเอียดข้อมูล SR สำหรับ Supervisor ประเภทสายหลุด" เรื่องที่สร้างในช่วงเวลา และ `callBack = D` (สายหลุด)
+        เรียงตามเลขเรื่อง
+
+        **Body** `p_Start`, `p_Finish`, `pageNumber`, `pageSize` กติกาเดียวกับ `GetReport01`
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` ไม่มีข้อมูล = `data: []`
+
+        **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport02` · เอกสารเต็ม: `docs/report-api.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<SrCallbackResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
@@ -225,6 +255,19 @@ public partial class ReportController : ControllerBase
     }
 
     [HttpPost("GetReport03")]
+    [EndpointSummary("รายงาน 03: รายละเอียด SR ที่ต้องโทรกลับ (Require CallBack)")]
+    [EndpointDescription("""
+        "รายละเอียดข้อมูล SR สำหรับ Supervisor ประเภท Require CallBack" เรื่องที่สร้างในช่วงเวลา และ `callBack = Y`
+        เรียงตามเลขเรื่อง แต่ละแถวมี `contactNo` (เบอร์ของผู้ติดต่อ) สำหรับโทรกลับ
+
+        **Body** `p_Start`, `p_Finish`, `pageNumber`, `pageSize` กติกาเดียวกับ `GetReport01`
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` ไม่มีข้อมูล = `data: []`
+
+        **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport03` · เอกสารเต็ม: `docs/report-api.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<SrCallbackResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
@@ -300,6 +343,22 @@ public partial class ReportController : ControllerBase
     }
 
     [HttpPost("GetReport04")]
+    [EndpointSummary("รายงาน 04: รายละเอียด SR แยกตามหน่วยงาน")]
+    [EndpointDescription("""
+        "รายละเอียดข้อมูล SR สำหรับ Supervisor แยกตามหน่วยงาน" เรื่องที่สร้างในช่วงเวลา กรองตามหน่วยงาน เรียงตามเลขเรื่อง
+
+        **Body** `p_Start`, `p_Finish`, `pageNumber`, `pageSize` กติกาเดียวกับ `GetReport01` บวก (ไม่บังคับ)
+        - ไม่ส่งทั้งคู่ = ทุกหน่วยงาน
+        - `p_MainOrg` อย่างเดียว = กระทรวงนั้น และกรมในสังกัด
+        - `p_SubOrg` = เฉพาะหน่วยงานนั้น
+        (id จาก `ListOfValues/GetOrganization`)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` ไม่มีข้อมูล = `data: []`
+
+        **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport04` · เอกสารเต็ม: `docs/report-api.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<SrCallbackResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
@@ -379,6 +438,22 @@ public partial class ReportController : ControllerBase
     }
 
     [HttpPost("GetReport05")]
+    [EndpointSummary("รายงาน 05: สรุปจำนวนสาย Non-Service ต่อวัน (ประชาชนกด 2 Claim)")]
+    [EndpointDescription("""
+        "Admin-รายงานสรุปจำนวนข้อมูลประเภท Non-Service (ตามการเลือกใช้บริการของประชาชน กด 2 Claim)"
+        นับการรับสาย (`TblContact`) ต่อวัน แยกตามประเภทการรับสาย (โทรเล่น สัญญาณไม่ชัด สายหลุด โทรผิด ระบายความเครียด ฯลฯ)
+        เฉพาะสายที่ไม่ใช่ Service (`IsService = F`) ที่ประชาชนกด 2 ใน IVR (`MenuIVR = 2`)
+        และอยู่ใน 4 กลุ่มประเภท Non-Service หลัก เรียงตามวันที่
+
+        **Body** `p_Start`, `p_Finish`, `pageNumber`, `pageSize` กติกาเดียวกับ `GetReport01`
+        แต่ใช้เฉพาะส่วนวันที่ (นับทั้งวัน ตามวันที่ของ `contactStart`)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` หนึ่งแถวต่อวัน (key ของแถวเป็น snake_case)
+
+        **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport05` · เอกสารเต็ม: `docs/report-api.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<ClaimContactDailyReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
@@ -454,6 +529,22 @@ public partial class ReportController : ControllerBase
     }
 
     [HttpPost("GetReport06")]
+    [EndpointSummary("รายงาน 06: สรุปจำนวนสาย Non-Service ต่อวัน (Information)")]
+    [EndpointDescription("""
+        "Admin-รายงานสรุปจำนวนข้อมูลประเภท Non-Service (ตามการเลือกใช้บริการของประชาชน Information)"
+        นับการรับสาย (`TblContact`) ต่อวัน แยกตามประเภทการรับสาย เหมือนรายงาน 05
+        แต่เป็นสายที่ไม่ได้กด 2 ใน IVR (`MenuIVR` ไม่ใช่ `2` รวมสายที่ไม่มีค่านี้) ไม่ใช่ Service (`IsService = F`)
+        และอยู่ใน 4 กลุ่มประเภท Non-Service หลัก เรียงตามวันที่
+
+        **Body** `p_Start`, `p_Finish`, `pageNumber`, `pageSize` กติกาเดียวกับ `GetReport01`
+        แต่ใช้เฉพาะส่วนวันที่ (นับทั้งวัน ตามวันที่ของ `contactStart`)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` หนึ่งแถวต่อวัน (key ของแถวเป็นแบบ `xxx_Yyy`)
+
+        **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport06` · เอกสารเต็ม: `docs/report-api.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<NonServiceContactDailyReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
@@ -530,6 +621,22 @@ public partial class ReportController : ControllerBase
 
 
     [HttpPost("GetReport07")]
+    [EndpointSummary("รายงาน 07: รายละเอียด SR แยกตามประเภทบริการ")]
+    [EndpointDescription("""
+        "รายละเอียดข้อมูล SR สำหรับ Supervisor แยกตามประเภทบริการ" เรื่องที่สร้างในช่วงเวลา ของประเภทบริการที่เลือก
+        เรียงตามเลขเรื่อง ต่างจากรายงาน 01 ตรงที่ยังรวมสถานะกลุ่ม "ยกเลิก"
+
+        **Body** `p_Start`, `p_Finish`, `pageNumber`, `pageSize` กติกาเดียวกับ `GetReport01` บวก
+        `p_Service` (บังคับ) = id ของประเภทบริการระดับบนสุด (Q&A, Claim, …) จาก `ListOfValues/GetCategory`
+        (ชุด `SERVICE` ที่ `refId` เท่ากับ `id`)
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` ไม่มีข้อมูล = `data: []`
+        (`title` และ `aRegion` ของรายงานนี้ยังเป็น `null`)
+
+        **Error** 400 ไม่ได้ส่ง `p_Service` วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport07` · เอกสารเต็ม: `docs/GetReport01-07-08.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<ServiceRequestReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]
@@ -613,6 +720,19 @@ public partial class ReportController : ControllerBase
 
 
   [HttpPost("GetReport08")]
+    [EndpointSummary("รายงาน 08: รายละเอียด SR แยกตามหัวข้อเรื่อง")]
+    [EndpointDescription("""
+        เรื่องที่สร้างในช่วงเวลา ของหัวข้อเรื่องที่เลือก เรียงตามเลขเรื่อง ยังรวมสถานะกลุ่ม "ยกเลิก" (เหมือนรายงาน 07)
+
+        **Body** `p_Start`, `p_Finish`, `pageNumber`, `pageSize` กติกาเดียวกับ `GetReport01` บวก
+        `p_ServiceTitle` (บังคับ) = `id` ของหัวข้อเรื่อง จาก `ListOfValues/GetServiceTitle`
+
+        **ผลลัพธ์** 200 `{ status, message, data, meta.pagination }` ไม่มีข้อมูล = `data: []`
+
+        **Error** 400 ไม่ได้ส่ง `p_ServiceTitle` วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
+
+        ตอนนี้ยังไม่ต้องใช้ token · ยังไม่มี Export · เอกสารเต็ม: `docs/GetReport01-07-08.md`
+        """)]
     [ProducesResponseType(typeof(PagedEnvelope<ServiceRequestReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status500InternalServerError)]

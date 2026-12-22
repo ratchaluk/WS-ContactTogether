@@ -35,6 +35,12 @@ profiles set it. In Development, [Helper/SwaggerBrowserLauncher.cs](Helper/Swagg
 logs the Swagger URL and opens it in the browser on startup. Turn that off with
 `Swagger:OpenBrowser=false` (e.g. `dotnet run -- --Swagger:OpenBrowser=false`).
 
+Every action carries a Thai `[EndpointSummary]` (the line Swagger shows beside the path) and a Thai
+`[EndpointDescription]` (Markdown: what it does, query/body rules, result, errors, `docs/` link), which
+Swashbuckle reads directly; XML comments are not fed to Swagger. Give new actions both, and keep them
+in step when behaviour changes. Each controller's group description is in
+[Helper/SwaggerTagDescriptions.cs](Helper/SwaggerTagDescriptions.cs); add a line there for a new controller.
+
 [ContactTogetherApi.http](ContactTogetherApi.http) holds runnable request samples (VS / VS Code REST
 clients). Its `login` request captures the token into `@token` for the requests after it; keep new
 endpoint samples in that file.
