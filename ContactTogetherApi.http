@@ -850,7 +850,8 @@ Content-Type: application/json
 
 # Add a service (TblService). Code is generated: Buddhist yyMMdd + 5-digit daily running number
 # (e.g. 69111100001). IsEnable is always "T"; OwnerId defaults to the token's employee and
-# DateOpened to now. Every lookup id is optional but must exist when given (400 otherwise).
+# DateOpened is the call's ContactStart (contactId), as in the legacy app; a dateOpened in the body is
+# ignored (used only when the call has no ContactStart, else now). Every lookup id is optional but must exist when given (400 otherwise).
 # statusId is any StatusType SERVICE id from GetStatus, stored as sent
 # (e.g. อยู่ระหว่างดำเนินการ 19C49E66B6F9EF1BCE11A3B93DED12C8).
 # Also adds operation Line 1 (TblActivity), as the legacy app does: Call - Inbound / "Call Inbound" /

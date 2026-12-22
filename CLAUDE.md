@@ -290,7 +290,10 @@ agent confirms the call page (before searching or opening a service, never at op
 [docs/AddNewContact.md](docs/AddNewContact.md)); reports 05/06 count its rows by the date of `ContactStart` (when the
 call started, sent by the frontend), and it has no account or call-count column. `ContactEnd` is the confirm time until
 `AddNewService` moves it to the time the service is saved, as the legacy application did (only forward;
-`AddNewServiceOperations` leaves it alone, because it also runs outside a call).
+`AddNewServiceOperations` leaves it alone, because it also runs outside a call). Since 2026-12-22 `AddNewService` also
+sets the service's `DateOpened` (and so Line 1's start) to the call's `ContactStart`, as the legacy application did, so
+every service of one call opens at the same time; the request's `dateOpened` is used only for a call without one
+(`UpdateService` still takes `dateOpened`).
 `TblContact.IsService` (since 2026-12-16) is `T` when the call type sits under the "Service" root
 (`ContactController.ServiceRootId`: New Service, Follow Up) and `F` otherwise; it does not mean a service was opened.
 `AddNewContact` writes it by the same rule the one-off SQL used for older rows; nothing writes `MenuIVR`.

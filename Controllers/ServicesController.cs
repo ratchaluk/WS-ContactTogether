@@ -610,6 +610,8 @@ public class ServicesController : ControllerBase
     /// (เช่น <c>69082500001</c> คือเรื่องแรกของวันที่ 25 ส.ค. 2569) ถ้า request ส่ง <c>Code</c> (ตัวเลข 11 หลัก)
     /// มา จะใช้ค่านั้นแทน และซ้ำกับเรื่องอื่นได้ <c>IsEnable</c> เป็น <c>T</c> เสมอ
     /// ส่วน <c>CreatedBy</c>/<c>UpdatedBy</c> มาจาก token
+    /// <c>DateOpened</c> = <c>ContactStart</c> ของสายที่เปิดเรื่องตามระบบเดิม ทุกเรื่องจากสายเดียวกันจึงได้ค่าเท่ากัน
+    /// และไม่ใช้ <c>dateOpened</c> ของ request (ใช้เฉพาะเมื่อสายไม่มี <c>ContactStart</c> ถ้าไม่มีทั้งคู่ = เวลาบันทึก)
     /// สร้างงานแรก (<c>TblActivity</c> Line 1) ให้ด้วยใน transaction เดียวกัน ตามระบบเดิม: ประเภท "Call - Inbound",
     /// หัวข้อ "Call Inbound", รายละเอียด "เริ่มให้บริการ", สถานะปิด, เริ่ม = <c>DateOpened</c> ของเรื่อง, จบ = เวลาบันทึก
     /// และ <c>ContactId</c> = <c>ContactId</c> ของ request (บังคับ ต้องมีอยู่ใน <c>TblContact</c> และเป็น UUID
@@ -647,7 +649,16 @@ public class ServicesController : ControllerBase
         }
 
         var now = Now();
-        var dateOpened = request.DateOpened ?? now;
+
+        // As in the legacy application (Service/Default.aspx.cs), a service opens when its call started, so
+        // every service opened from one call gets the same DateOpened. The request's dateOpened is used only
+        // for a call without ContactStart. AddNewContact keeps ContactStart at or before now.
+        var contactStart = await _db.TblContacts
+            .AsNoTracking()
+            .Where(c => c.Id == contactId)
+            .Select(c => c.ContactStart)
+            .FirstOrDefaultAsync(cancellationToken);
+        var dateOpened = contactStart ?? request.DateOpened ?? now;
         var dateClosed = ResolveDateClosed(
             await LoadStatusIsTypeAsync(request.StatusId, StatusTypes.Service, cancellationToken),
             statusSent: true,

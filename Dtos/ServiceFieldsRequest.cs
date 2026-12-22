@@ -82,7 +82,11 @@ public abstract class ServiceFieldsRequest
     [MaxLength(500)]
     public string? LevelSecretId { get; set; }
 
-    /// <summary>Thai local time. AddNewService: defaults to now.</summary>
+    /// <summary>
+    /// Thai local time. AddNewService ignores it and uses the call's <c>TblContact.ContactStart</c>, as the
+    /// legacy application did (this value only when the call has none, then now). UpdateService uses it to
+    /// change the service's opening date.
+    /// </summary>
     public DateTime? DateOpened { get; set; }
 
     /// <summary>Thai local time.</summary>

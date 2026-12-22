@@ -10,6 +10,11 @@
 >
 > **API เปลี่ยน 15 ธ.ค. 2569 (PR #44):** `contactId` ถูกเก็บลง `TblService.ContactId` ด้วย ต้องเป็น UUID (ข้อ 2.1, 3.4)
 > และ response มี `contactId` (ข้อ 3.1) สรุปงานฝั่ง frontend: [frontend-service-contactid-tasks.md](frontend-service-contactid-tasks.md)
+>
+> **พฤติกรรมเปลี่ยน 22 ธ.ค. 2569:** `dateOpened` ของเรื่อง = `contactStart` ของสาย (`contactId`) ตามระบบเดิม
+> ทุกเรื่องที่เปิดจากสายเดียวกันจึงได้วันที่เปิดเรื่องเท่ากัน backend **ไม่ใช้ `dateOpened` ที่ส่งมาแล้ว** แต่ยังรับได้ (ไม่ error)
+> frontend เลิกส่งได้ (ข้อ 2.1, 3.2) เรื่องที่บันทึกก่อนวันนี้ยังมีค่าเดิม (เวลาเปิดฟอร์ม)
+> สรุปงานฝั่ง frontend: [frontend-service-dateopened-tasks.md](frontend-service-dateopened-tasks.md)
 
 ---
 
@@ -56,7 +61,7 @@
 | `levelSeverityId` | 500 | ความเร่งด่วน | `id` จาก `GET /ListOfValues/GetLevel?levelType=SEVERITY` (ดู `docs/GetLevel.md`) ส่ง id ผิดประเภท = 400 |
 | `levelPriorityId` | 500 | ความสำคัญ | `id` จาก `GET /ListOfValues/GetLevel?levelType=PRIORITY` |
 | `levelSecretId` | 500 | ชั้นความลับ | `id` จาก `GET /ListOfValues/GetLevel?levelType=SECRET` |
-| `dateOpened` | – | วันเวลาที่เปิดเรื่อง | ไม่ส่ง = **เวลาที่บันทึก** |
+| `dateOpened` | – | **ไม่ใช้แล้ว (ตั้งแต่ 22 ธ.ค. 2569)** วันที่เปิดเรื่อง = `contactStart` ของสาย `contactId` ตามระบบเดิม | ส่งมาก็ไม่ error แต่ไม่ถูกใช้ (ยกเว้นสายนั้นไม่มี `contactStart` จึงใช้ค่านี้ ถ้าไม่มีทั้งคู่ = เวลาที่บันทึก) |
 | `onScene` | – | วันเวลาที่ถึงหน้างาน | ไม่บังคับ |
 
 **backend ใส่ให้เอง** (ส่งมาก็ไม่มีผล): `id`, `code` (เลขที่เรื่อง), `isEnable` (= `"T"`),
@@ -95,8 +100,7 @@
   "channelIncomingId": "332E6D76F258C8294B160C20642AB9F5",
   "callBack": "N",
   "summary": "สอบถามขั้นตอนการยื่นเอกสาร",
-  "detail": "ผู้ติดต่อสอบถามเอกสารที่ต้องใช้ในการยื่นคำร้อง",
-  "dateOpened": "2026-11-16T10:30:00"
+  "detail": "ผู้ติดต่อสอบถามเอกสารที่ต้องใช้ในการยื่นคำร้อง"
 }
 ```
 
@@ -121,7 +125,8 @@
 | `contactId` | string | `contactId` ที่ส่งไป (รูปแบบเดียวกับ `id` ของ `AddNewContact`: hex 32 ตัวพิมพ์ใหญ่) เรื่องที่บันทึกก่อน 15 ธ.ค. 2569 เป็น `null` |
 | field อื่น ๆ | | ค่าเดียวกับที่ส่งไป (`categoryId`, `statusId`, `ownerId`, `channelIncomingId`, `callBack`, `channelOutgoingId`, `accountId`, `summary`, `detail`, `serviceArea`, `organizationId`, `onScene`, `serviceReference`, `serviceReferenceLink`, `areaId`, `remark`, `levelSeverityId`, `levelPriorityId`, `levelSecretId`, `dateOpened`, `dateClosed`) |
 
-- `ownerId` เป็น id ของผู้ที่ login ถ้าไม่ได้ส่งมาหรือส่งค่าว่าง ส่วน `dateOpened` เป็นเวลาที่บันทึกถ้าไม่ได้ส่งมา
+- `ownerId` เป็น id ของผู้ที่ login ถ้าไม่ได้ส่งมาหรือส่งค่าว่าง
+- `dateOpened` เป็น `contactStart` ของสาย ไม่ใช่ค่าที่ส่งไป (ข้อ 2.1)
 - วันที่ทุกตัวเป็นเวลาไทย ไม่มี offset เช่น `2026-11-16T10:30:00` field ที่ไม่ได้ส่งเป็น `null`
 
 ```json
@@ -173,7 +178,7 @@
 | หัวข้อ (`summary`) | `Call Inbound` |
 | รายละเอียด (`detail`) | `เริ่มให้บริการ` |
 | สถานะ | ปิด (`statusIsType` = `CLOSE`) |
-| วันเริ่ม (`dateOpened`) | `dateOpened` ของเรื่อง (เวลาที่เริ่มรับเรื่อง) |
+| วันเริ่ม (`dateOpened`) | `dateOpened` ของเรื่อง = `contactStart` ของสาย (เวลาที่เริ่มรับสาย) |
 | วันจบ (`dateClosed`) | เวลาของ server ตอนบันทึก |
 | ผู้รับผิดชอบ / ผู้สร้าง | ผู้ที่ login อยู่ |
 | `isReceived` | `"T"` (มอบให้ตัวเอง จึงรับงานแล้ว) |
@@ -183,12 +188,15 @@ response ของ `AddNewService` ไม่มีรายการนี้ �
 ([GetServiceOperations.md](GetServiceOperations.md)) **frontend ไม่ต้องเรียก `AddNewServiceOperations` เองสำหรับรายการแรก**
 ไม่งั้นจะได้รายการซ้ำ
 
-เพื่อให้วันเริ่มตรงกับระบบเดิม ให้ส่ง `dateOpened` เป็นเวลาที่เปิดฟอร์มรับเรื่อง (ไม่ส่ง = เวลาบันทึก)
+วันเริ่มตรงกับระบบเดิมโดยไม่ต้องส่งอะไรเพิ่ม (ตั้งแต่ 22 ธ.ค. 2569 backend ใช้ `contactStart` ของสาย
+ก่อนหน้านี้เอกสารแนะนำให้ส่ง `dateOpened` เป็นเวลาที่เปิดฟอร์ม ซึ่งไม่ต้องทำแล้ว) เรื่องที่เปิดทีหลังในสายเดียวกัน
+จึงมีรายการนี้ยาวกว่า เพราะเริ่มที่ต้นสายเหมือนกัน
 
 ### 3.3 เลขที่เรื่อง (`code`)
 
 `yyMMdd` แบบปี **พ.ศ.** 6 หลัก + เลขรัน 5 หลักที่เริ่มนับใหม่ทุกวัน
 เช่น `69111600001` = เรื่องแรกของวันที่ 16 พ.ย. 2569 ใช้วันที่ตอนบันทึก ไม่ใช่ `dateOpened`
+(สายที่ข้ามเที่ยงคืน `dateOpened` จึงอาจเป็นวันก่อนหน้าเลขที่เรื่อง เหมือนระบบเดิม)
 
 ### 3.4 400: ข้อมูลไม่ถูกต้อง
 
@@ -258,7 +266,7 @@ export interface CreateServiceRequest {
   serviceReference?: string | null;
   serviceReferenceLink?: string | null;
   remark?: string | null;
-  dateOpened?: string | null; // "yyyy-MM-ddTHH:mm:ss" เวลาไทย ห้ามมี Z
+  dateOpened?: string | null; // ไม่ใช้แล้ว (22 ธ.ค. 2569): backend ใช้ contactStart ของสาย ไม่ต้องส่ง
   // ไม่มี dateClosed: server ตั้งเอง
   onScene?: string | null;
   levelSeverityId?: string | null; // GetLevel?levelType=SEVERITY
@@ -439,12 +447,7 @@ export function NewServiceForm({ token, contactId }: { token: string; contactId:
         onChange={(e) => setForm({ ...form, detail: e.target.value })}
       />
 
-      <input
-        type="datetime-local"
-        value={form.dateOpened ?? ""}
-        // ค่าจาก datetime-local เป็นเวลาท้องถิ่น ไม่มี Z ส่งได้ตรง ๆ
-        onChange={(e) => setForm({ ...form, dateOpened: e.target.value || null })}
-      />
+      {/* ไม่มีช่องวันที่เปิดเรื่อง: backend ใช้ contactStart ของสาย (ข้อ 2.1) */}
 
       {/* drop-down ประเภทบริการ (GetCategory กรอง categoryType === "SERVICE"), สถานะ,
           ช่องทาง (GetChannel), ผู้ติดต่อ (GetAccounts) ... */}
