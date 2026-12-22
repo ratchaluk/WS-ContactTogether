@@ -7,6 +7,9 @@
 > `Dtos/ServiceResponse.cs`
 >
 > เอกสารที่ใช้คู่กัน: [GetChannel.md](GetChannel.md) (ช่องทาง), [SearchService.md](SearchService.md) (ค้นหาเรื่องที่เปิดแล้ว)
+>
+> **API เปลี่ยน 15 ธ.ค. 2569 (PR #44):** `contactId` ถูกเก็บลง `TblService.ContactId` ด้วย ต้องเป็น UUID (ข้อ 2.1, 3.4)
+> และ response มี `contactId` (ข้อ 3.1) สรุปงานฝั่ง frontend: [frontend-service-contactid-tasks.md](frontend-service-contactid-tasks.md)
 
 ---
 
@@ -33,7 +36,7 @@
 | Field | ยาวสุด | ความหมาย | เอาค่ามาจาก |
 |---|---|---|---|
 | `serviceTitleId` **(บังคับ)** | 50 | หัวข้อเรื่อง | `id` จาก `GET /ListOfValues/GetServiceTitle` ตัวพิมพ์เล็กหรือใหญ่ก็ได้ |
-| `contactId` **(บังคับ)** | 50 | การรับสายที่เปิดเรื่องนี้ (`TblContact`) เก็บใน `TblService.ContactId` (ตั้งแต่ 15 ธ.ค. 2569) และใส่ให้การดำเนินการรายการแรก (ข้อ 3.2) ซึ่งรายงานใช้หาเบอร์ผู้ติดต่อ และเลื่อน `contactEnd` ของการรับสายนี้เป็นเวลาบันทึกเรื่อง ([AddNewContact.md](AddNewContact.md) ข้อ 5.1) | `id` ใน response ของ `POST /Contact/AddNewContact` ของสายนี้ ซึ่งบันทึกตอนกด "ค้นหาข้อมูลบริการ" หรือ "เพิ่มข้อมูลผู้ติดต่อ" ในหน้ารับสาย ไม่ใช่ตอนเปิดเรื่อง (ลำดับอยู่ใน [AddNewContact.md](AddNewContact.md) ข้อ 1) ไม่ส่ง / `""` / id ที่ไม่มีจริง / ไม่ใช่ UUID = 400 `errors.ContactId` |
+| `contactId` **(บังคับ)** | 50 | การรับสายที่เปิดเรื่องนี้ (`TblContact`) เก็บใน `TblService.ContactId` (ตั้งแต่ 15 ธ.ค. 2569) และใส่ให้การดำเนินการรายการแรก (ข้อ 3.2) ซึ่งรายงานใช้หาเบอร์ผู้ติดต่อ และเลื่อน `contactEnd` ของการรับสายนี้เป็นเวลาบันทึกเรื่อง ([AddNewContact.md](AddNewContact.md) ข้อ 5.1) | `id` ใน response ของ `POST /Contact/AddNewContact` ของสายนี้ **ส่งตามที่ได้มาตรง ๆ** (hex 32 ตัวพิมพ์ใหญ่ ไม่มีขีด: API เทียบแบบตัวพิมพ์ตรงกัน) ซึ่งบันทึกตอนกด "ค้นหาข้อมูลบริการ" หรือ "เพิ่มข้อมูลผู้ติดต่อ" ในหน้ารับสาย ไม่ใช่ตอนเปิดเรื่อง (ลำดับอยู่ใน [AddNewContact.md](AddNewContact.md) ข้อ 1) ไม่ส่ง / `""` / id ที่ไม่มีจริง / ไม่ใช่ UUID = 400 `errors.ContactId` |
 | `code` | 11 | เลขที่เรื่อง (เพิ่ม 27 พ.ย. 2569) **ปกติไม่ต้องส่ง** ระบบสร้างให้ (ข้อ 3.2) ส่งเฉพาะตอนต้องการกำหนดเลขเอง ซ้ำกับเรื่องอื่นได้ (เรื่องใหม่ได้ `id` ใหม่เสมอ) | ตัวเลข `0-9` 11 หลักเท่านั้น ไม่ส่ง / `null` / `""` = สร้างอัตโนมัติ รูปแบบอื่น (เช่น `"123"`, ตัวอักษร, เลขไทย) = 400 `errors.Code` |
 | `categoryId` | 200 | ประเภทบริการ | `id` จาก `GET /ListOfValues/GetCategory` **เฉพาะรายการที่ `categoryType` เป็น `"SERVICE"`** (ดู 2.2) |
 | `statusId` | 200 | สถานะของเรื่อง | `id` จาก `GET /ListOfValues/GetStatus` (สถานะประเภท SERVICE ดู [GetStatus.md](GetStatus.md)) บันทึกตามที่ส่ง ส่งสถานะ ACTIVITY = 400 |
@@ -208,6 +211,9 @@ ProblemDetails key ใน `errors` เป็นชื่อ field แบบ **Pa
 | สาเหตุ | key ใน `errors` |
 |---|---|
 | id ไม่มีอยู่จริง | ชื่อ field นั้น เช่น `CategoryId`, `OwnerId`, `ChannelIncomingId` |
+| `contactId` ไม่ได้ส่ง / `""` | `ContactId` (`The ContactId field is required.`) |
+| `contactId` ไม่มีใน `TblContact` (รวมถึงส่งเป็นตัวพิมพ์เล็กหรือมีขีด) | `ContactId` (`No row with Id '...'`) |
+| `contactId` อ่านเป็น UUID ไม่ได้ (เพิ่ม 15 ธ.ค. 2569 ไม่เกิดถ้าส่ง `id` จาก `AddNewContact`) | `ContactId` (`'...' is not a UUID, so it cannot be stored on TblService.`) |
 | ยาวเกินกำหนด | ชื่อ field นั้น เช่น `Summary` (`... maximum length of '500'.`) |
 | `statusId` ไม่มีอยู่ หรือไม่ใช่สถานะประเภท SERVICE (เช่น ส่งสถานะ ACTIVITY มา) | `StatusId` |
 | `areaId` ไม่มีในตารางพื้นที่ (ส่ง id จาก `GetArea` ได้ปกติ ดู [AreaId.md](AreaId.md)) | `AreaId` |

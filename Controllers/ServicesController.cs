@@ -714,6 +714,8 @@ public class ServicesController : ControllerBase
 
         service.Code = code;
 
+        // ContactId: raw SQL skips the value converter (ApplicationDbContext.Keys.cs) and the column is text,
+        // so send it in TblContact.ID form rather than as a uniqueidentifier parameter (UPDATE below too).
         await _db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO TblService (
                 Id, Code, Category_ID, Status_ID, Owner_ID, Channel_Incoming_ID, Call_Back,
@@ -729,7 +731,7 @@ public class ServicesController : ControllerBase
                 {service.AreaId}, {service.Remark}, {service.LevelSeverityId}, {service.LevelPriorityId},
                 {service.LevelSecretId}, {service.IsEnable}, {service.CreatedBy}, {service.UpdatedBy},
                 {service.Created}, {service.Updated}, {service.DateOpened}, {service.DateClosed},
-                {service.OnScene}, {service.ServiceTitleId}, {service.ContactId})
+                {service.OnScene}, {service.ServiceTitleId}, {ContactIds.Format(service.ContactId)})
             """, cancellationToken);
 
         // Like the legacy application, a new service starts with one finished operation (Line 1):
@@ -946,7 +948,7 @@ public class ServicesController : ControllerBase
             UPDATE TblService SET
                 Category_ID = {updated.CategoryId}, Status_ID = {updated.StatusId},
                 ServiceTitleId = {updated.ServiceTitleId}, Owner_ID = {updated.OwnerId},
-                ContactId = {updated.ContactId},
+                ContactId = {ContactIds.Format(updated.ContactId)},
                 Channel_Incoming_ID = {updated.ChannelIncomingId}, Call_Back = {updated.CallBack},
                 Channel_Outgoing_ID = {updated.ChannelOutgoingId}, Account_ID = {updated.AccountId},
                 Summary = {updated.Summary}, Detail = {updated.Detail}, Service_Area = {updated.ServiceArea},

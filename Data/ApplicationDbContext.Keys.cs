@@ -1,3 +1,4 @@
+using ContactTogetherApi.Helper;
 using ContactTogetherApi.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -26,8 +27,18 @@ public partial class ApplicationDbContext
         // Leave Id unset when inserting: the scaffolded HasDefaultValueSql makes the database fill it.
         modelBuilder.Entity<TblActivity>().HasKey(e => e.Id);
 
-        // TblService needs no entry here: its Id has been the database primary key (PK_TblService)
+        // TblService needs no key entry here: its Id has been the database primary key (PK_TblService)
         // since 2026-11-26, so the scaffolded model declares it.
+        //
+        // TblService.ContactId was scaffolded as uniqueidentifier (Guid?, 2026-12-09) but the database column is
+        // now text: every read of a row with a value failed with "Unable to cast object of type 'System.String' to
+        // type 'System.Guid'" (GetProcessingServices, 2026-12-16). Keep Guid? in the model so the controllers do
+        // not change, and store it as text in TblContact.ID form (32 upper-case hex digits, so it joins
+        // TblContact.ID directly). Reading accepts the dashed form too, which earlier uniqueidentifier
+        // parameters were converted to. A re-scaffold will change the property to string; drop this then.
+        modelBuilder.Entity<TblService>()
+            .Property(e => e.ContactId)
+            .HasConversion<string>(id => ContactIds.Format(id)!, text => ContactIds.ParseStored(text));
 
         // Every insert gets a UUID primary key: any entity whose key is a single string column is
         // assigned one by GuidStringValueGenerator when it is Add()ed with the key left null. A key
