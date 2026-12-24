@@ -33,7 +33,7 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
 |---|---|
 | Method | `POST` ทุกตัว |
 | Header | `Content-Type: application/json` |
-| Auth | **ตอนนี้ยังไม่ต้องใช้ token** (`[Authorize]` ยังปิดอยู่) แต่ควรส่ง `Authorization: Bearer <token>` ไว้เลย เพราะจะเปิดภายหลัง |
+| Auth | **ต้องใช้ token** `Authorization: Bearer <token>` (ตั้งแต่ 24 ธ.ค. 2026) และสิทธิ์หน้า `Report` เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) |
 | Backend (dev) | `http://localhost:5018` |
 | URL จาก Next.js | `/api/backend/Report/GetReport01` (ผ่าน `rewrites()` ใน `next.config.ts` เพราะ API ยังไม่เปิด CORS) |
 
@@ -303,7 +303,8 @@ JSON ช่วงวันที่ และตอบกลับเป็น�
 | HTTP | เมื่อไร | Body |
 |---|---|---|
 | 400 | ข้อมูลไม่ถูก: ไม่ส่งวันที่, รูปแบบผิด, start > finish, pageNumber/pageSize ผิด, ไม่ส่ง `p_Service` (รายงาน 07) หรือ `p_ServiceTitle` (รายงาน 08), JSON พัง | ProblemDetails (ด้านล่าง) |
-| 401 / 403 | (หลังเปิด `[Authorize]`) ไม่มี token, token หมดอายุ, ไม่มีสิทธิ์ | ว่าง |
+| 401 | ไม่มี token, token หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Report` | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 500 | ระบบผิดพลาด | `{ "statusCode": 500, "message": "เกิดข้อผิดพลาดภายในระบบ" }` |
 
 **ตัวอย่าง 400**
@@ -586,14 +587,15 @@ POST /Report/ExportReport07?format=pdf
 |---|---|
 | Query | `format` = `xlsx` หรือ `pdf` (บังคับ) |
 | Body | **เหมือน `GetReportXX` ทุกอย่าง** (ข้อ 2) ส่ง `pageNumber`/`pageSize` มาก็ไม่มีผล |
-| Auth | **ตอนนี้ยังไม่บังคับ** (ปิดไว้ชั่วคราวระหว่างทดสอบ) แต่ให้ส่ง `Authorization: Bearer <token>` ไว้เลย เพราะจะเปิดภายหลัง ถ้าไม่ส่ง token ช่อง "พิมพ์โดย" ในไฟล์จะเป็น `-` |
+| Auth | **ต้องใช้ token** และสิทธิ์หน้า `Report` เหมือน `GetReportXX` ช่อง "พิมพ์โดย" ในไฟล์คือผู้ใช้ของ token |
 | ชื่อไฟล์ | `Report01_20260701-20260731.xlsx` (อยู่ใน header `Content-Disposition`) |
 
 | HTTP | เมื่อไร | Body |
 |---|---|---|
 | 200 | สำเร็จ ไม่มีข้อมูลก็ได้ไฟล์ที่เขียนว่า "ไม่พบข้อมูล" | ไฟล์ (`application/pdf` หรือ `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`) |
 | 400 | วันที่ผิด, `format` ผิด/ไม่ส่ง, รายงาน 07 ไม่ส่ง `p_Service` | ProblemDetails (ข้อ 4) key ที่เพิ่มคือ `format` |
-| 401 | (หลังเปิด auth อีกครั้ง) ไม่มี token / token หมดอายุ / logout แล้ว | ว่าง |
+| 401 | ไม่มี token / token หมดอายุ / logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Report` | `{ "statusCode": 403, "message": "…" }` |
 | 429 | มีคน export อยู่พร้อมกันครบจำนวนแล้ว (ค่าเริ่มต้น 2 งาน) | `{ "statusCode": 429, "message": "มีการ Export อื่นกำลังทำงาน กรุณาลองใหม่อีกครั้ง" }` |
 | 500 | ระบบผิดพลาด | `{ "statusCode": 500, "message": "เกิดข้อผิดพลาดภายในระบบ" }` |
 

@@ -3,6 +3,7 @@ using System.Globalization;
 using ContactTogetherApi.Auth;
 using ContactTogetherApi.Data;
 using ContactTogetherApi.Dtos;
+using ContactTogetherApi.Helper;
 using ContactTogetherApi.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -32,28 +33,57 @@ public class UserManagementController : ControllerBase
     /// </summary>
     private const string BinaryCollation = "Thai_100_BIN2";
 
+    private const string RoleTooHighMessage = "ตั้งบทบาทนี้ไม่ได้ เพราะชั้นความลับสูงกว่าบทบาทของคุณ";
+
     private readonly ApplicationDbContext _db;
     private readonly IPasswordVerifier _passwordVerifier;
+    private readonly IPagePermissionService _permissions;
+    private readonly ISessionService _sessions;
     private readonly ILogger<UserManagementController> _logger;
 
     public UserManagementController(
         ApplicationDbContext db,
         IPasswordVerifier passwordVerifier,
+        IPagePermissionService permissions,
+        ISessionService sessions,
         ILogger<UserManagementController> logger)
     {
         _db = db;
         _passwordVerifier = passwordVerifier;
+        _permissions = permissions;
+        _sessions = sessions;
         _logger = logger;
     }
 
+    /// <summary>
+    /// The caller's role and the pages it can open, for the frontend to build its menus from. The role comes from
+    /// the token, so it is the one the employee had at login.
+    /// </summary>
+    [HttpGet("GetMyPermission")]
+    [EndpointSummary("สิทธิ์ของผู้ที่ login: บทบาท และหน้าที่เปิดได้")]
+    [EndpointDescription("""
+        คืนบทบาทของผู้เรียก (จาก token) และทุกหน้าที่บทบาทนั้นเปิดได้ ทั้งแท็บและเมนูย่อย เรียกหลัง login และตอนเปิดแอป
+        เพื่อสร้างเมนู
+
+        **ผลลัพธ์** 200 `pages[]` จับคู่เมนูด้วย `code` (เช่น `Calls`, `Report`, `Gender`, `CancelCase`) ไม่ใช่ชื่อ
+        flag แต่ละตัวเป็น `T`/`F` · `pages` ว่าง = บทบาทยังไม่มีสิทธิ์หน้าใด ให้แสดงหน้าแจ้งว่าไม่มีสิทธิ์ใช้งาน
+
+        ส่งสิทธิ์จริงเสมอ แม้ `Permissions:Enforce` ยังปิดอยู่ · เอกสารเต็ม: `docs/Permission.md`
+        """)]
+    [ProducesResponseType(typeof(MyPermissionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetMyPermission(CancellationToken cancellationToken) =>
+        Ok(await _permissions.GetAsync(User.FindFirst(AuthClaimTypes.Role)?.Value, cancellationToken));
+
     /// <summary>Creates a <c>TblEmployee</c> row and returns it without the password.</summary>
     [HttpPost("AddEmployee")]
+    [RequirePage(PageCodes.Employee, PageRight.Insert)]
     [EndpointSummary("เพิ่มพนักงานใหม่ (ผู้ใช้ระบบ)")]
     [EndpointDescription("""
         สร้างพนักงานใน `TblEmployee` และใส่เข้ากลุ่มตาม `groupIds`
 
         **Body (บังคับ)** `userName` (ห้ามซ้ำ), `password`, `genderId` (`ListOfValues/GetGender`), `firstnameTh`,
-        `roleId` (`ListOfValues/GetRole`)
+        `roleId` (`ListOfValues/GetRole?assignable=true`) ชั้นความลับของบทบาทต้องไม่สูงกว่าบทบาทของผู้เรียก
 
         **Body (ไม่บังคับ)** คำนำหน้า/ชื่อ/นามสกุลไทยและอังกฤษ, `birthdate`, `contactDetail`, `position`,
         `dateHire`, `dateExpire` (เลยเวลานี้แล้ว login ไม่ได้), `organizationId`, `defaultLanguage` (ค่าเริ่มต้น `T`),
@@ -64,10 +94,12 @@ public class UserManagementController : ControllerBase
 
         **ผลลัพธ์** 201 พนักงานที่สร้าง ไม่มีรหัสผ่าน
 
-        **Error** 400 ข้อมูลไม่ถูกต้อง หรือ id ของเพศ/บทบาท/หน่วยงาน/กลุ่มไม่มีอยู่จริง · 409 `userName` ซ้ำ
+        **Error** 400 ข้อมูลไม่ถูกต้อง หรือ id ของเพศ/บทบาท/หน่วยงาน/กลุ่มไม่มีอยู่จริง ·
+        403 บทบาทที่ตั้งให้มีชั้นความลับสูงกว่าของผู้เรียก · 409 `userName` ซ้ำ
         """)]
     [ProducesResponseType(typeof(EmployeeResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> AddEmployee(
@@ -103,6 +135,11 @@ public class UserManagementController : ControllerBase
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
+        }
+
+        if (!await CanAssignRoleAsync(request.RoleId, cancellationToken))
+        {
+            return Forbidden(RoleTooHighMessage);
         }
 
         var now = FormatDate(DateTime.Now);
@@ -196,6 +233,8 @@ public class UserManagementController : ControllerBase
     /// employees unless <c>IsEnable</c> says otherwise. See <see cref="EmployeeListRequest"/> for the filters.
     /// </summary>
     [HttpGet("GetAllEmployee")]
+    [RequirePage(PageCodes.Employee)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
     [EndpointSummary("รายการพนักงานสำหรับตารางหน้าจัดการผู้ใช้ (ค้นหา + แบ่งหน้า)")]
     [EndpointDescription("""
         คืนพนักงานทั้งที่เปิดและปิดใช้งาน เพิ่มล่าสุดก่อน แบ่งหน้า ไม่ส่งตัวกรอง = ทุกคน ส่งหลายตัว = ต้องตรงทุกตัว
@@ -365,7 +404,10 @@ public class UserManagementController : ControllerBase
 
         **Query** `id` (บังคับ) = `TblEmployee.Id`
 
-        **ผลลัพธ์** 200 ข้อมูลพนักงาน · **Error** 400 ไม่ได้ส่ง `id` · 404 ไม่พบพนักงาน
+        **สิทธิ์** ข้อมูลของตัวเองเรียกได้เสมอ ของคนอื่นต้องมีสิทธิ์หน้า `Employee`
+        ไม่มีสิทธิ์ได้ 403 เมื่อเปิด `Permissions:Enforce`
+
+        **ผลลัพธ์** 200 ข้อมูลพนักงาน · **Error** 400 ไม่ได้ส่ง `id` · 403 ไม่มีสิทธิ์ดูคนอื่น · 404 ไม่พบพนักงาน
 
         เอกสารเต็ม: `docs/GetEmployeeById.md`
         """)]
@@ -373,6 +415,7 @@ public class UserManagementController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetEmployeeById([FromQuery] string? id, CancellationToken cancellationToken)
     {
         // Matched as given: ids are not case-folded anywhere else (login issues TblEmployee.Id as stored),
@@ -388,6 +431,13 @@ public class UserManagementController : ControllerBase
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken);
 
+        // Before the 404, so that ids cannot be probed without the right.
+        if (!IsSelf(employee)
+            && !await _permissions.IsAllowedAsync(HttpContext, PageRight.Open, alwaysEnforce: false, PageCodes.Employee))
+        {
+            return Forbidden(PagePermissionService.ForbiddenMessage);
+        }
+
         if (employee is null)
         {
             return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลพนักงาน"));
@@ -400,6 +450,8 @@ public class UserManagementController : ControllerBase
     /// Replaces the editable columns of one employee and returns the row without the password. The user
     /// name, password, picture and <c>Created</c>/<c>CreatedBy</c> are kept, and so are the groups unless
     /// <c>groupIds</c> is sent; <c>Updated</c>/<c>UpdatedBy</c> come from the clock and the token.
+    /// Employees without the Employee page can edit only their own profile columns, and nobody can change their
+    /// own role. These two rules and the secrecy level of the role hold even while rights are not enforced.
     /// </summary>
     [HttpPut("UpdateEmployee")]
     [EndpointSummary("แก้ไขข้อมูลพนักงาน (ไม่รวมชื่อผู้ใช้/รหัสผ่าน)")]
@@ -413,9 +465,17 @@ public class UserManagementController : ControllerBase
         `groupIds` ไม่ส่ง (`null`) = กลุ่มเดิม · ส่ง `[]` = ออกจากทุกกลุ่ม · ส่งรายการ = แทนที่ทั้งหมด
         ปิดใช้งานบัญชีของตัวเองไม่ได้
 
+        **สิทธิ์**
+        - แก้คนอื่น: ต้องมีสิทธิ์หน้า `Employee` (`isUpdate`) ไม่มีสิทธิ์ได้ 403 เมื่อเปิด `Permissions:Enforce`
+        - แก้ตัวเองโดยไม่มีสิทธิ์หน้านั้น: บันทึกเฉพาะเพศ คำนำหน้า ชื่อ วันเกิด ข้อมูลติดต่อ ตำแหน่ง ภาษา และจำนวนแถวต่อหน้า
+          ส่วน `roleId`, `organizationId`, `dateHire`, `dateExpire`, `isEnable`, `groupIds` ที่ส่งมาไม่มีผล (คงค่าเดิม ไม่ error)
+        - เปลี่ยน role ของตัวเองไม่ได้ และตั้ง role ที่ชั้นความลับสูงกว่าของตัวเองให้คนอื่นไม่ได้ (403 เสมอ)
+        - เปลี่ยน role ของใคร คนนั้นถูกออกจากระบบทุกเครื่อง ต้อง login ใหม่
+
         **ผลลัพธ์** 200 ข้อมูลพนักงานหลังแก้ `updated`/`updatedBy` มาจากเวลาปัจจุบันและ token
 
-        **Error** 400 ข้อมูลไม่ถูกต้อง id ไม่มีอยู่จริง หรือปิดบัญชีตัวเอง · 404 ไม่พบพนักงาน
+        **Error** 400 ข้อมูลไม่ถูกต้อง id ไม่มีอยู่จริง หรือปิดบัญชีตัวเอง ·
+        403 ไม่มีสิทธิ์ เปลี่ยน role ตัวเอง หรือตั้ง role ที่ชั้นความลับสูงกว่าตัวเอง (ไม่มีอะไรถูกบันทึก) · 404 ไม่พบพนักงาน
 
         เอกสารเต็ม: `docs/UpdateEmployee.md`
         """)]
@@ -423,6 +483,7 @@ public class UserManagementController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> UpdateEmployee(
         [FromQuery] string? id,
         [FromBody] UpdateEmployeeRequest request,
@@ -447,13 +508,28 @@ public class UserManagementController : ControllerBase
         var employee = await _db.TblEmployees
             .FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken);
 
+        var isSelf = IsSelf(employee);
+        if (!isSelf
+            && !await _permissions.IsAllowedAsync(HttpContext, PageRight.Update, alwaysEnforce: false, PageCodes.Employee))
+        {
+            return Forbidden(PagePermissionService.ForbiddenMessage);
+        }
+
         if (employee is null)
         {
             return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลพนักงาน"));
         }
 
+        // The profile dialog sends every field, so for someone who may not manage employees the fields that are
+        // not part of a profile keep their stored values instead of failing the request.
+        var profileOnly = isSelf
+            && !await _permissions.HasRightAsync(User, PageCodes.Employee, PageRight.Update, cancellationToken);
+        var roleId = profileOnly ? employee.RoleId : request.RoleId;
+        var organizationId = profileOnly ? employee.OrganizationId : request.OrganizationId;
+        var roleChanged = roleId != employee.RoleId;
+
         // Disabling yourself would lock you out at the next login.
-        if (employeeId == actingEmployeeId && request.IsEnable == "F")
+        if (isSelf && !profileOnly && request.IsEnable == "F")
         {
             ModelState.AddModelError(nameof(request.IsEnable), "You cannot disable your own account.");
         }
@@ -461,13 +537,13 @@ public class UserManagementController : ControllerBase
         // Current values pass unchecked, so a legacy id that is not in its lookup table does not stop an
         // unchanged form from saving.
         await ValidateLookupsAsync(
-            request.GenderId, request.RoleId, request.OrganizationId, employee, cancellationToken);
+            request.GenderId, roleId, organizationId, employee, cancellationToken);
 
         // Null means the groups are not edited, so nothing below touches them. The lock makes concurrent
         // edits of one employee's groups take turns: TblEmployeeGroup has no unique key to stop a pair from
         // being inserted twice.
-        var groupIds = ParseGroupIds(request.GroupIds);
-        await using var transaction = groupIds is null
+        var groupIds = profileOnly ? null : ParseGroupIds(request.GroupIds);
+        await using var transaction = groupIds is null && !roleChanged
             ? null
             : await _db.Database.BeginTransactionAsync(cancellationToken);
         List<string> addedGroupIds = [];
@@ -497,6 +573,16 @@ public class UserManagementController : ControllerBase
             return ValidationProblem(ModelState);
         }
 
+        if (roleChanged && isSelf)
+        {
+            return Forbidden("เปลี่ยนบทบาทของตัวเองไม่ได้");
+        }
+
+        if (roleChanged && !await CanAssignRoleAsync(request.RoleId, cancellationToken))
+        {
+            return Forbidden(RoleTooHighMessage);
+        }
+
         employee.GenderId = request.GenderId;
         employee.SalutationTh = request.SalutationTh;
         employee.FirstnameTh = request.FirstnameTh;
@@ -507,13 +593,17 @@ public class UserManagementController : ControllerBase
         employee.Birthdate = FormatDate(request.Birthdate);
         employee.ContactDetail = request.ContactDetail;
         employee.Position = request.Position;
-        employee.DateHire = FormatDate(request.DateHire) ?? employee.DateHire;
-        employee.DateExpire = FormatDate(request.DateExpire);
-        employee.RoleId = request.RoleId;
-        employee.OrganizationId = request.OrganizationId;
         employee.DefaultLanguage = request.DefaultLanguage;
         employee.DefaultRowPerPage = request.DefaultRowPerPage.ToString(CultureInfo.InvariantCulture);
-        employee.IsEnable = request.IsEnable;
+        if (!profileOnly)
+        {
+            employee.DateHire = FormatDate(request.DateHire) ?? employee.DateHire;
+            employee.DateExpire = FormatDate(request.DateExpire);
+            employee.RoleId = roleId;
+            employee.OrganizationId = organizationId;
+            employee.IsEnable = request.IsEnable;
+        }
+
         employee.Updated = FormatDate(DateTime.Now);
         employee.UpdatedBy = actingEmployeeId;
 
@@ -522,16 +612,39 @@ public class UserManagementController : ControllerBase
         {
             await ChangeGroupsAsync(
                 employee.Id!, addedGroupIds, removedGroupIds, actingEmployeeId, cancellationToken);
+            if (roleChanged)
+            {
+                // The role is a claim of the token, so the old rights would last until the next login.
+                await _sessions.EndAllAsync(employee.Id!, cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
         }
 
         _logger.LogInformation(
-            "Employee {EmployeeId} updated by {ActingEmployeeId}.",
+            "Employee {EmployeeId} updated by {ActingEmployeeId}; role changed: {RoleChanged}.",
             employee.Id,
-            actingEmployeeId);
+            actingEmployeeId,
+            roleChanged);
 
         return Ok(await ToResponseAsync(employee, StatusCodes.Status200OK, cancellationToken));
     }
+
+    /// <summary>
+    /// Whether the row is the caller's own. Compared with the id read from the database, not the one sent: SQL
+    /// Server also matches ids that differ in trailing spaces or character width.
+    /// </summary>
+    private bool IsSelf(TblEmployee? employee) =>
+        employee?.Id is { } id && id == User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
+    /// <summary>Whether the caller's role may give this role to someone (<see cref="AssignableRoles"/>).</summary>
+    private Task<bool> CanAssignRoleAsync(string roleId, CancellationToken cancellationToken) =>
+        AssignableRoles.For(_db, User.FindFirst(AuthClaimTypes.Role)?.Value)
+            .AnyAsync(r => r.Id == roleId, cancellationToken);
+
+    private ObjectResult Forbidden(string message) => StatusCode(
+        StatusCodes.Status403Forbidden,
+        new MessageResponse(StatusCodes.Status403Forbidden, message));
 
     /// <summary>
     /// The distinct group ids in the form they are stored in (<c>" 05 "</c> becomes <c>"5"</c>), or null when
@@ -662,7 +775,7 @@ public class UserManagementController : ControllerBase
     /// </param>
     private async Task ValidateLookupsAsync(
         string genderId,
-        string roleId,
+        string? roleId,
         string? organizationId,
         TblEmployee? current,
         CancellationToken cancellationToken)

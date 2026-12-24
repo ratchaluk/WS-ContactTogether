@@ -153,7 +153,7 @@ drop-down "ลำดับ" ในฟอร์ม: เพิ่มใหม่ =
    ประกาศของกลุ่มหลักไม่แสดงให้สมาชิกของกลุ่มย่อย)
 
 ระบบเดิมให้ผู้ที่มีสิทธิ์ admin ของหน้า Broadcast เห็นทุกประกาศในแถบโดยไม่สนกลุ่ม ที่นี่ยังไม่ทำ
-(ยังไม่มีการอ่านสิทธิ์จาก `TblRolePage`) ผู้ดูแลดูทั้งหมดได้ที่หน้า admin
+(แถบประกาศไม่ได้ดู flag `isAdmin` ใน `TblRolePage`) ผู้ดูแลดูทั้งหมดได้ที่หน้า admin
 
 ```json
 [
@@ -177,6 +177,7 @@ drop-down "ลำดับ" ในฟอร์ม: เพิ่มใหม่ =
 |---|---|---|
 | 400 | ข้อมูลผิด: `errors.TitleTh` / `errors.TitleEn` / `errors.DescriptionTh` / `errors.DescriptionEn` / `errors.DateStart` / `errors.DateExpire` (ก่อน `dateStart`) / `errors.Seq` / `errors.Remark` / `errors.BroadcastType` / `errors.IsEnable` / `errors.GroupIds` (ไม่ใช่ตัวเลข หรือไม่ใช่กลุ่มที่เปิดอยู่) / `errors.isEnable` (query ของ `GetBroadcast`) / `errors.id` (ไม่ส่ง `id`) / วันที่ผิดรูปหรือ JSON ผิดรูป (`errors["$.dateStart"]` ฯลฯ) | ProblemDetails |
 | 401 | ไม่มี token, หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Broadcast` (`ListOfValues/GetBroadcast` ไม่ต้อง) เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | ไม่มีประกาศ id นี้ (`UpdateBroadcast` / `DeleteBroadcast`) | `{ statusCode, message: "ไม่พบข้อมูลประกาศ" }` |
 | 500 | ข้อผิดพลาดฝั่ง server | อย่าพึ่งรูปแบบ |
 

@@ -31,4 +31,10 @@ public interface ISessionService
 
     /// <summary>Ends the session now (logout). The row stays for the record.</summary>
     Task EndAsync(Guid sessionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Ends every live session of the employee, so that the next call of each gets 401 and they log in again.
+    /// For a change that the tokens already issued would hide, such as a new role.
+    /// </summary>
+    Task EndAllAsync(string employeeId, CancellationToken cancellationToken);
 }

@@ -97,6 +97,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` �
 |---|---|---|
 | 400 | ข้อมูลผิด: `errors.NameTh` / `errors.NameEn` / `errors.LevelType` / `errors.Multiplier` / `errors.IsDefault` / `errors.IsEnable` / `errors.levelType`, `errors.isEnable` (`GetLevel`) / `errors.id` ค่าที่ไม่ใช่ตัวเลขได้ `errors["$.multiplier"]` | ProblemDetails |
 | 401 | ไม่มี token, หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Level` เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | ไม่มีระดับนี้ | `{ statusCode, message: "ไม่พบข้อมูลระดับ" }` แสดงให้ผู้ใช้ได้เลย |
 
 ## 5. โค้ดตัวอย่าง

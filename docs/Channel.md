@@ -101,6 +101,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` �
 |---|---|---|
 | 400 | ข้อมูลผิด: `errors.NameTh` / `errors.NameEn` / `errors.IsDefault` / `errors.IsEnable` / `errors.Remark` / `errors.isEnable` (`GetChannel`) / `errors.id` | ProblemDetails |
 | 401 | ไม่มี token, หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Channel` เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | ไม่มีช่องทางนี้ | `{ statusCode, message: "ไม่พบข้อมูลช่องทาง" }` แสดงให้ผู้ใช้ได้เลย |
 
 ## 6. โค้ดตัวอย่าง

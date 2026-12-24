@@ -186,6 +186,104 @@ Authorization: Bearer {{token}}
 
 ###
 
+# The caller's role and the pages it can open, to build the menus from. See docs/Permission.md.
+GET {{ContactTogetherApi_HostAddress}}/UserManagement/GetMyPermission
+Authorization: Bearer {{token}}
+
+###
+
+# Roles the caller may give to an employee (secrecy level not above their own). Without assignable: every enabled role.
+GET {{ContactTogetherApi_HostAddress}}/ListOfValues/GetRole?assignable=true
+Authorization: Bearer {{token}}
+
+###
+
+# Role management for the admin page, see docs/Permission.md. Lists disabled rows too; isEnable=T/F filters.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetRole
+Authorization: Bearer {{token}}
+
+###
+
+# Add a role - it has no page rights until UpdateRolePage. levelSecretId from GetLevel?levelType=SECRET.
+# 403 without the Role page right, even while Permissions:Enforce is off (so for every write below).
+POST {{ContactTogetherApi_HostAddress}}/Admin/AddRole
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API",
+  "nameEn": "API test",
+  "levelSecretId": "859E3EA3430F667B055476057E6993A5",
+  "isDefault": "F",
+  "isAdmin": "F"
+}
+
+###
+
+# Update a role - every field but nameEn is required. 409 when disabling your own role or one still in use.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateRole?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nameTh": "ทดสอบ API แก้แล้ว",
+  "nameEn": "API test",
+  "levelSecretId": "859E3EA3430F667B055476057E6993A5",
+  "isDefault": "F",
+  "isAdmin": "F",
+  "isEnable": "T"
+}
+
+###
+
+# Delete a role - disables it, the row and its page rights are kept.
+DELETE {{ContactTogetherApi_HostAddress}}/Admin/DeleteRole?id=00000000000000000000000000000000
+Authorization: Bearer {{token}}
+
+###
+
+# Page register (tabs and admin sub-menus), read-only.
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetPage
+Authorization: Bearer {{token}}
+
+###
+
+# Rights of one role on every enabled page (this id is Chief).
+GET {{ContactTogetherApi_HostAddress}}/Admin/GetRolePage?roleId=DA48453D87C0448B97F796245B57D2A8
+Authorization: Bearer {{token}}
+
+###
+
+# Save the rights of a role - replaces the whole set: a page left out loses its rights. The zeros answer 404.
+PUT {{ContactTogetherApi_HostAddress}}/Admin/UpdateRolePage
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "roleId": "00000000000000000000000000000000",
+  "pages": [
+    {
+      "pageId": "06D2FCD86CB4484C9B4C68558C17ED51",
+      "isOpen": "T", "isInsert": "F", "isUpdate": "F", "isDelete": "F",
+      "isSearch": "T", "isDownload": "T", "isPrint": "T", "isAdmin": "F"
+    }
+  ]
+}
+
+###
+
+# Cancel services by code (1-100) - needs the CancelCase page right. Writes to the database: use test services.
+# 409 until docs/sql/patch-role-permission.sql has run. See docs/Permission.md.
+POST {{ContactTogetherApi_HostAddress}}/Services/CancelServices
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "codes": ["00000000000"]
+}
+
+###
+
 # Gender management for the admin page, see docs/Gender.md. Lists disabled rows too; isEnable=T/F filters.
 GET {{ContactTogetherApi_HostAddress}}/Admin/GetGender
 Authorization: Bearer {{token}}
@@ -1365,6 +1463,7 @@ Content-Type: application/json
 # pageSize (1..200) default to 1 and 20. The 200 response is a { status, message, data,
 # meta.pagination } envelope (empty result -> data: [], message: "ไม่พบข้อมูล").
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport01
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1378,6 +1477,7 @@ Content-Type: application/json
 
 # 400 - P_Start missing
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport01
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1388,6 +1488,7 @@ Content-Type: application/json
 
 # 400 - no time part (the time is required)
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport01
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1399,6 +1500,7 @@ Content-Type: application/json
 
 # 400 - old MM/dd/yyyy format is no longer accepted by Report 01
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport01
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1410,6 +1512,7 @@ Content-Type: application/json
 
 # 400 - P_Start after P_Finish
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport01
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1421,6 +1524,7 @@ Content-Type: application/json
 
 # 400 - malformed JSON still answers with _0BaseReturn, not ProblemDetails
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport01
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1431,6 +1535,7 @@ Content-Type: application/json
 # Report 02 - service requests with CallBack = "D"; same ISO 8601 request rules and paged
 # { status, message, data, meta.pagination } envelope as Report 01
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport02
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1445,6 +1550,7 @@ Content-Type: application/json
 # Report 03 - service requests with CallBack = "Y"; same ISO 8601 request rules and paged
 # { status, message, data, meta.pagination } envelope as Report 01
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport03
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1462,6 +1568,7 @@ Content-Type: application/json
 # pageNumber (>=1) and pageSize (1..200) default to 1 and 20; response is the paged
 # { status, message, data, meta.pagination } envelope.
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport04
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1476,6 +1583,7 @@ Content-Type: application/json
 
 # Report 04 - no organization: every organization
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport04
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1490,6 +1598,7 @@ Content-Type: application/json
 # Paged: pageNumber (>=1) and pageSize (1..200) default to 1 and 20. The 200 response is a
 # { status, message, data, meta.pagination } envelope.
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport05
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1506,6 +1615,7 @@ Content-Type: application/json
 # pageNumber (>=1) and pageSize (1..200) default to 1 and 20. The 200 response is a
 # { status, message, data, meta.pagination } envelope.
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport06
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1521,6 +1631,7 @@ Content-Type: application/json
 # P_Service (top-level TblCategory.Id, e.g. Q&A below) is required. Paged: pageNumber (>=1) and
 # pageSize (1..200) default to 1 and 20. The 200 response is a { status, message, data, meta.pagination } envelope.
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport07
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1535,6 +1646,7 @@ Content-Type: application/json
 
 # 400 - P_Service missing
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport07
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -1545,9 +1657,9 @@ Content-Type: application/json
 ###
 
 # Export - ExportReport01..07 take the same body as GetReportXX (paging is ignored: the whole range is
-# exported) plus ?format=xlsx|pdf. [Authorize] is off while testing, so the token is optional for now.
+# exported) plus ?format=xlsx|pdf. They need the token and the Report page right.
 # 200 = the file (Content-Disposition carries the name), 400 = ProblemDetails, 429 = too many exports
-# running at once (401 = no token, once [Authorize] is back on).
+# running at once, 401 = no token.
 POST {{ContactTogetherApi_HostAddress}}/Report/ExportReport01?format=xlsx
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -1620,7 +1732,7 @@ Content-Type: application/json
 
 ###
 
-# Export without a token - 200 while [Authorize] is off for testing ("พิมพ์โดย -"), 401 once it is back on
+# Export without a token - 401
 POST {{ContactTogetherApi_HostAddress}}/Report/ExportReport01?format=xlsx
 Content-Type: application/json
 
@@ -1659,6 +1771,7 @@ Accept: text/event-stream
 
 ###
 POST {{ContactTogetherApi_HostAddress}}/Report/GetReport08
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {

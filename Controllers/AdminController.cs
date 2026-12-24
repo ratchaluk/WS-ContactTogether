@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using ContactTogetherApi.Auth;
 using ContactTogetherApi.Data;
 using ContactTogetherApi.Dtos;
 using ContactTogetherApi.Helper;
@@ -15,12 +16,14 @@ namespace ContactTogetherApi.Controllers;
 /// ข้อมูลที่จัดการในหน้าผู้ดูแลระบบ: หัวข้อกลุ่ม (<c>TblUserGroup</c> ไม่เกี่ยวกับสมาชิก) เพศ (<c>TblGender</c>)
 /// ช่องทาง (<c>TblChannel</c>) สถานะ (<c>TblStatus</c>) ระดับ (<c>TblLevel</c>) ประเภท (<c>TblCategory</c>)
 /// หน่วยงาน (<c>TblOrganization</c>) และประกาศ (<c>TblBroadcast</c> + กลุ่มที่เห็น <c>TblBroadcastGroup</c>)
+/// บทบาท (<c>TblRole</c>) สิทธิ์ต่อหน้า (<c>TblRolePage</c>) และทะเบียนหน้า (<c>TblPage</c>)
 /// และ <c>Secret/*</c> ดูข้อมูลที่บันทึกจริงใน <c>TblService</c> / <c>TblContact</c> / <c>TblActivity</c> (อ่านอย่างเดียว)
-/// ตัวเลือกของ drop-down อยู่ที่ <see cref="ListOfValuesController"/> ยังไม่ตรวจสิทธิ์ตามบทบาท ทุกคนที่ login เรียกได้
+/// ตัวเลือกของ drop-down อยู่ที่ <see cref="ListOfValuesController"/> แต่ละเมนูตรวจสิทธิ์ของ role ด้วย <see cref="RequirePageAttribute"/>
 /// </summary>
 [ApiController]
 [Route("[controller]")]
 [Authorize]
+[ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
 public class AdminController : ControllerBase
 {
     private const int MaxPageSize = 100;
@@ -29,11 +32,16 @@ public class AdminController : ControllerBase
     private const string BinaryCollation = "Thai_100_BIN2";
 
     private readonly ApplicationDbContext _db;
+    private readonly IPagePermissionService _permissions;
     private readonly ILogger<AdminController> _logger;
 
-    public AdminController(ApplicationDbContext db, ILogger<AdminController> logger)
+    public AdminController(
+        ApplicationDbContext db,
+        IPagePermissionService permissions,
+        ILogger<AdminController> logger)
     {
         _db = db;
+        _permissions = permissions;
         _logger = logger;
     }
 
@@ -43,6 +51,7 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะกลุ่มที่เลือกใช้ได้
     /// </summary>
     [HttpGet("GetGroup")]
+    [RequirePage(PageCodes.Group)]
     [EndpointSummary("หน้าจัดการกลุ่ม: รายการกลุ่มทั้งหมด (รวมที่ปิดใช้งาน)")]
     [EndpointDescription("""
         คืนกลุ่มพนักงาน (`TblUserGroup`) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการแบนเรียงตามชื่อ
@@ -82,6 +91,7 @@ public class AdminController : ControllerBase
     /// ซึ่งต้องเป็นกลุ่มหลักที่เปิดใช้งาน (มีได้ 2 ชั้น) ไม่เกี่ยวกับสมาชิกของกลุ่ม
     /// </summary>
     [HttpPost("AddGroup")]
+    [RequirePage(PageCodes.Group, PageRight.Insert)]
     [EndpointSummary("เพิ่มกลุ่มพนักงาน (กลุ่มหลักหรือกลุ่มย่อย)")]
     [EndpointDescription("""
         เพิ่มกลุ่มที่เปิดใช้งาน ระบบออกเลข `id` (ตัวเลข) ให้เอง ไม่เกี่ยวกับสมาชิกของกลุ่ม
@@ -151,6 +161,7 @@ public class AdminController : ControllerBase
     /// ปิดกลุ่มหลักที่ยังมีกลุ่มย่อยเปิดใช้งานอยู่ไม่ได้ (409)
     /// </summary>
     [HttpPut("UpdateGroup")]
+    [RequirePage(PageCodes.Group, PageRight.Update)]
     [EndpointSummary("แก้ไขกลุ่มพนักงาน (ชื่อ ค่าเริ่มต้น เปิด/ปิด)")]
     [EndpointDescription("""
         **Query** `id` (บังคับ, ตัวเลข)
@@ -185,6 +196,7 @@ public class AdminController : ControllerBase
     /// ปิดกลุ่มหลักที่ยังมีกลุ่มย่อยเปิดใช้งานอยู่ไม่ได้ (409)
     /// </summary>
     [HttpDelete("DeleteGroup")]
+    [RequirePage(PageCodes.Group, PageRight.Delete)]
     [EndpointSummary("ลบกลุ่มพนักงาน (ปิดใช้งาน)")]
     [EndpointDescription("""
         ลบแบบระบบเดิม คือปิดใช้งาน (`Enable = F`) แถวและสมาชิกยังอยู่ เปิดกลับด้วย `UpdateGroup`
@@ -262,6 +274,7 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะเพศที่เปิดใช้งาน
     /// </summary>
     [HttpGet("GetGender")]
+    [RequirePage(PageCodes.Gender)]
     [EndpointSummary("หน้าจัดการเพศ: รายการเพศทั้งหมด (รวมที่ปิดใช้งาน)")]
     [EndpointDescription("""
         คืนเพศ (`TblGender`) ทุกแถวรวมที่ปิดใช้งาน เรียงตามชื่อ
@@ -299,6 +312,7 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddGender")]
+    [RequirePage(PageCodes.Gender, PageRight.Insert)]
     [EndpointSummary("เพิ่มเพศ")]
     [EndpointDescription("""
         เพิ่มเพศที่เปิดใช้งาน
@@ -347,6 +361,7 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPut("UpdateGender")]
+    [RequirePage(PageCodes.Gender, PageRight.Update)]
     [EndpointSummary("แก้ไขเพศ (ชื่อ ค่าเริ่มต้น เปิด/ปิด)")]
     [EndpointDescription("""
         **Query** `id` (บังคับ)
@@ -380,6 +395,7 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateGender</c>
     /// </summary>
     [HttpDelete("DeleteGender")]
+    [RequirePage(PageCodes.Gender, PageRight.Delete)]
     [EndpointSummary("ลบเพศ (ปิดใช้งาน)")]
     [EndpointDescription("""
         ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ พนักงานและผู้ติดต่อที่ใช้เพศนี้ไม่เปลี่ยน เปิดกลับด้วย `UpdateGender`
@@ -460,6 +476,7 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะช่องทางที่เปิดใช้งาน
     /// </summary>
     [HttpGet("GetChannel")]
+    [RequirePage(PageCodes.Channel)]
     [EndpointSummary("หน้าจัดการช่องทาง: รายการช่องทางทั้งหมด (รวมที่ปิดใช้งาน)")]
     [EndpointDescription("""
         คืนช่องทาง (`TblChannel`) ทุกแถวรวมที่ปิดใช้งาน เรียงตามชื่อ พร้อม `remark`
@@ -498,6 +515,7 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddChannel")]
+    [RequirePage(PageCodes.Channel, PageRight.Insert)]
     [EndpointSummary("เพิ่มช่องทาง")]
     [EndpointDescription("""
         เพิ่มช่องทางที่เปิดใช้งาน
@@ -549,6 +567,7 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPut("UpdateChannel")]
+    [RequirePage(PageCodes.Channel, PageRight.Update)]
     [EndpointSummary("แก้ไขช่องทาง (ชื่อ ค่าเริ่มต้น เปิด/ปิด remark)")]
     [EndpointDescription("""
         **Query** `id` (บังคับ)
@@ -589,6 +608,7 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateChannel</c>
     /// </summary>
     [HttpDelete("DeleteChannel")]
+    [RequirePage(PageCodes.Channel, PageRight.Delete)]
     [EndpointSummary("ลบช่องทาง (ปิดใช้งาน)")]
     [EndpointDescription("""
         ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่องและสายเดิมที่ใช้ช่องทางนี้ไม่เปลี่ยน
@@ -671,6 +691,7 @@ public class AdminController : ControllerBase
     /// (<c>T</c>/<c>F</c>) ต่างจาก <c>ListOfValues/GetStatus</c> ที่ส่งเฉพาะสถานะที่เปิดใช้งานของชุดเดียว
     /// </summary>
     [HttpGet("GetStatus")]
+    [RequirePage(PageCodes.Status)]
     [EndpointSummary("หน้าจัดการสถานะ: รายการสถานะทั้งหมด (รวมที่ปิดใช้งาน)")]
     [EndpointDescription("""
         คืนสถานะ (`TblStatus`) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการแบน เรียงตามชุดแล้วตามชื่อ
@@ -727,6 +748,7 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นในกลุ่มเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddStatus")]
+    [RequirePage(PageCodes.Status, PageRight.Insert)]
     [EndpointSummary("เพิ่มสถานะ (สถานะหลักหรือสถานะย่อย)")]
     [EndpointDescription("""
         เพิ่มสถานะที่เปิดใช้งาน
@@ -799,6 +821,7 @@ public class AdminController : ControllerBase
     /// เงื่อนไขการปิดและเปิดกลับดู <see cref="ChangeStatusAsync"/> (409)
     /// </summary>
     [HttpPut("UpdateStatus")]
+    [RequirePage(PageCodes.Status, PageRight.Update)]
     [EndpointSummary("แก้ไขสถานะ (ชื่อ ค่าเริ่มต้น เปิด/ปิด)")]
     [EndpointDescription("""
         **Query** `id` (บังคับ)
@@ -836,6 +859,7 @@ public class AdminController : ControllerBase
     /// ปิดสถานะหลักที่ยังมีสถานะย่อยเปิดใช้งานอยู่ไม่ได้ (409)
     /// </summary>
     [HttpDelete("DeleteStatus")]
+    [RequirePage(PageCodes.Status, PageRight.Delete)]
     [EndpointSummary("ลบสถานะ (ปิดใช้งาน)")]
     [EndpointDescription("""
         ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่องและงานที่ใช้สถานะนี้ไม่เปลี่ยน เปิดกลับด้วย `UpdateStatus`
@@ -973,6 +997,7 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะระดับที่เปิดใช้งานของประเภทเดียว
     /// </summary>
     [HttpGet("GetLevel")]
+    [RequirePage(PageCodes.Level)]
     [EndpointSummary("หน้าจัดการระดับ: รายการระดับทั้งหมด (รวมที่ปิดใช้งาน)")]
     [EndpointDescription("""
         คืนระดับ (`TblLevel`) ทุกแถวรวมที่ปิดใช้งาน เรียงตามประเภท แล้วตาม `multiplier`
@@ -1027,6 +1052,7 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นของประเภทเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddLevel")]
+    [RequirePage(PageCodes.Level, PageRight.Insert)]
     [EndpointSummary("เพิ่มระดับ (ความเร่งด่วน / ความสำคัญ / ชั้นความลับ)")]
     [EndpointDescription("""
         เพิ่มระดับที่เปิดใช้งาน
@@ -1080,6 +1106,7 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นของประเภทเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPut("UpdateLevel")]
+    [RequirePage(PageCodes.Level, PageRight.Update)]
     [EndpointSummary("แก้ไขระดับ (ชื่อ multiplier ค่าเริ่มต้น เปิด/ปิด)")]
     [EndpointDescription("""
         **Query** `id` (บังคับ)
@@ -1114,6 +1141,7 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateLevel</c>
     /// </summary>
     [HttpDelete("DeleteLevel")]
+    [RequirePage(PageCodes.Level, PageRight.Delete)]
     [EndpointSummary("ลบระดับ (ปิดใช้งาน)")]
     [EndpointDescription("""
         ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่องและบทบาทที่ใช้ระดับนี้ไม่เปลี่ยน เปิดกลับด้วย `UpdateLevel`
@@ -1197,6 +1225,7 @@ public class AdminController : ControllerBase
     /// ที่ส่งเฉพาะประเภทที่เปิดใช้งาน
     /// </summary>
     [HttpGet("GetServiceType")]
+    [RequirePage(PageCodes.Category, OrPage = PageCodes.Report)]
     [EndpointSummary("หน้าจัดการประเภท: ประเภททุกชุด (บริการ / การรับสาย / งาน) รวมที่ปิดใช้งาน")]
     [EndpointDescription("""
         คืนประเภท (`TblCategory`) ทุกแถวรวมที่ปิดใช้งาน เป็นรายการแบน เรียงตามชุดแล้วตามชื่อ ต่อเป็นต้นไม้ด้วย `refId`
@@ -1252,6 +1281,7 @@ public class AdminController : ControllerBase
     /// ไม่ส่ง <c>nameEn</c> = ใช้ชื่อไทย ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นใต้ประเภทเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddServiceType")]
+    [RequirePage(PageCodes.Category, PageRight.Insert)]
     [EndpointSummary("เพิ่มประเภท (บริการ / การรับสาย / งาน)")]
     [EndpointDescription("""
         เพิ่มประเภทที่เปิดใช้งาน
@@ -1342,6 +1372,7 @@ public class AdminController : ControllerBase
     /// เงื่อนไขการปิดและเปิดกลับดู <see cref="ChangeCategoryAsync"/> (409)
     /// </summary>
     [HttpPut("UpdateServiceType")]
+    [RequirePage(PageCodes.Category, PageRight.Update)]
     [EndpointSummary("แก้ไขประเภท (ชื่อ remark ค่าเริ่มต้น เปิด/ปิด)")]
     [EndpointDescription("""
         **Query** `id` (บังคับ)
@@ -1388,6 +1419,7 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateServiceType</c> ปิดประเภทที่ยังมีประเภทย่อยเปิดใช้งานอยู่ไม่ได้ (409)
     /// </summary>
     [HttpDelete("DeleteServiceType")]
+    [RequirePage(PageCodes.Category, PageRight.Delete)]
     [EndpointSummary("ลบประเภท (ปิดใช้งาน)")]
     [EndpointDescription("""
         ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่อง สาย และงานที่ใช้ประเภทนี้ไม่เปลี่ยน เปิดกลับด้วย `UpdateServiceType`
@@ -1542,6 +1574,7 @@ public class AdminController : ControllerBase
     /// ต่างจาก <c>ListOfValues/GetOrganization</c> ที่ส่งเฉพาะที่เปิดใช้งาน ทั้งหมดในครั้งเดียว สำหรับ drop-down
     /// </summary>
     [HttpGet("GetOrganization")]
+    [RequirePage(PageCodes.Organization)]
     [EndpointSummary("หน้าจัดการหน่วยงาน: ค้นหาหน่วยงาน (รวมที่ปิดใช้งาน) แบ่งหน้า")]
     [EndpointDescription("""
         คืนหน่วยงาน (`TblOrganization`) รวมที่ปิดใช้งาน แบ่งหน้า เรียงเป็นกลุ่มตามชื่อกระทรวง (กระทรวงก่อน แล้วกรมของมันตามชื่อ)
@@ -1656,6 +1689,7 @@ public class AdminController : ControllerBase
     /// ส่ง <c>isDefault = T</c> = ตัวเดิมที่เป็นค่าเริ่มต้นในกลุ่มเดียวกันจะกลายเป็น <c>F</c>
     /// </summary>
     [HttpPost("AddOrganization")]
+    [RequirePage(PageCodes.Organization, PageRight.Insert)]
     [EndpointSummary("เพิ่มหน่วยงาน (กระทรวง หรือกรม)")]
     [EndpointDescription("""
         เพิ่มหน่วยงานที่เปิดใช้งาน
@@ -1728,6 +1762,7 @@ public class AdminController : ControllerBase
     /// เปิดหน่วยงานย่อยกลับขณะที่หน่วยงานหลักยังปิดอยู่ไม่ได้ (409)
     /// </summary>
     [HttpPut("UpdateOrganization")]
+    [RequirePage(PageCodes.Organization, PageRight.Update)]
     [EndpointSummary("แก้ไขหน่วยงาน (ชื่อ remark ค่าเริ่มต้น เปิด/ปิด)")]
     [EndpointDescription("""
         **Query** `id` (บังคับ)
@@ -1772,6 +1807,7 @@ public class AdminController : ControllerBase
     /// เปิดกลับด้วย <c>UpdateOrganization</c> ซึ่งเปิดเฉพาะแถวนั้น หน่วยงานย่อยต้องเปิดกลับทีละตัว
     /// </summary>
     [HttpDelete("DeleteOrganization")]
+    [RequirePage(PageCodes.Organization, PageRight.Delete)]
     [EndpointSummary("ลบหน่วยงาน (ปิดใช้งาน)")]
     [EndpointDescription("""
         ปิดใช้งาน (`IsEnable = F`) แถวยังอยู่ เรื่องและพนักงานที่อ้างหน่วยงานนี้ไม่เปลี่ยน
@@ -1895,6 +1931,7 @@ public class AdminController : ControllerBase
     /// เพื่อกรอง ประกาศที่ผู้ใช้ควรเห็นตอนนี้อยู่ที่ <c>ListOfValues/GetBroadcast</c>
     /// </summary>
     [HttpGet("GetBroadcast")]
+    [RequirePage(PageCodes.Broadcast)]
     [EndpointSummary("หน้าจัดการประกาศ: ประกาศทั้งหมด (รวมที่ปิดใช้งาน)")]
     [EndpointDescription("""
         คืนประกาศ (`TblBroadcast`) ทุกแถวรวมที่ปิดใช้งาน พร้อมกลุ่มที่เห็น ไม่แบ่งหน้า
@@ -1939,6 +1976,7 @@ public class AdminController : ControllerBase
     /// ไม่ส่ง <c>groupIds</c> หรือส่งว่าง = ทุกคนเห็น ไม่ส่ง <c>titleEn</c>/<c>descriptionEn</c> = ใช้ภาษาไทย
     /// </summary>
     [HttpPost("AddBroadcast")]
+    [RequirePage(PageCodes.Broadcast, PageRight.Insert)]
     [EndpointSummary("เพิ่มประกาศ")]
     [EndpointDescription("""
         เพิ่มประกาศที่เปิดใช้งาน
@@ -2023,6 +2061,7 @@ public class AdminController : ControllerBase
     /// ไม่ส่ง <c>broadcastType</c>/<c>remark</c> = คงเดิม <c>isEnable = F</c> = ออกจากลำดับเหมือน <c>DeleteBroadcast</c>
     /// </summary>
     [HttpPut("UpdateBroadcast")]
+    [RequirePage(PageCodes.Broadcast, PageRight.Update)]
     [EndpointSummary("แก้ไขประกาศ เปิด/ปิด หรือย้ายลำดับ")]
     [EndpointDescription("""
         **Query** `id` (บังคับ)
@@ -2086,6 +2125,7 @@ public class AdminController : ControllerBase
     /// กลุ่มที่กำหนดไว้ยังอยู่ เปิดกลับด้วย <c>UpdateBroadcast</c>
     /// </summary>
     [HttpDelete("DeleteBroadcast")]
+    [RequirePage(PageCodes.Broadcast, PageRight.Delete)]
     [EndpointSummary("ลบประกาศ (ปิดใช้งาน)")]
     [EndpointDescription("""
         ปิดใช้งาน (`IsEnable = F`) เหมือนระบบเดิม แถวและกลุ่มที่กำหนดไว้ยังอยู่ ประกาศออกจากลำดับ ตัวถัดไปเลื่อนขึ้น
@@ -2337,6 +2377,525 @@ public class AdminController : ControllerBase
         Updated = broadcast.Updated,
     };
 
+    // ----- Role, page rights and the page register -----
+
+    /// <summary>
+    /// คืนบทบาท (<c>TblRole</c>) ทุกแถวรวมที่ปิดใช้งาน เรียงตามชื่อ พร้อมจำนวนพนักงานที่ใช้อยู่ สำหรับหน้าจัดการบทบาท
+    /// ต่างจาก <c>ListOfValues/GetRole</c> ที่ส่งเฉพาะบทบาทที่เปิดใช้งาน
+    /// </summary>
+    [HttpGet("GetRole")]
+    [RequirePage(PageCodes.Role)]
+    [EndpointSummary("หน้าจัดการบทบาท: รายการบทบาททั้งหมด (รวมที่ปิดใช้งาน)")]
+    [EndpointDescription("""
+        คืนบทบาท (`TblRole`) ทุกแถวรวมที่ปิดใช้งาน เรียงตามชื่อ `employeeCount` = พนักงานที่เปิดใช้งานและใช้บทบาทนี้อยู่
+        (ปิดบทบาทได้เมื่อเป็น 0)
+
+        **Query** `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด
+
+        drop-down ใช้ `ListOfValues/GetRole` · สิทธิ์ของแต่ละบทบาทอยู่ที่ `GetRolePage` · เอกสารเต็ม: `docs/Permission.md`
+        """)]
+    [ProducesResponseType(typeof(IEnumerable<AdminRoleResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetRole([FromQuery] string? isEnable, CancellationToken cancellationToken)
+    {
+        if (!TryParseIsEnable(isEnable, out var enable))
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var query = _db.TblRoles.AsNoTracking();
+        if (enable is not null)
+        {
+            query = query.Where(r => r.IsEnable == enable);
+        }
+
+        return Ok(await ProjectRoles(query.OrderBy(r => r.NameTh).ThenBy(r => r.Id)).ToListAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// เพิ่มบทบาท (<c>TblRole</c>) ที่เปิดใช้งาน ยังไม่มีสิทธิ์หน้าใดจนกว่าจะบันทึกด้วย <see cref="UpdateRolePage"/>
+    /// </summary>
+    [HttpPost("AddRole")]
+    [RequirePage(PageCodes.Role, PageRight.Insert, AlwaysEnforce = true)]
+    [EndpointSummary("เพิ่มบทบาท")]
+    [EndpointDescription("""
+        เพิ่มบทบาทที่เปิดใช้งาน บทบาทใหม่ยังไม่มีสิทธิ์หน้าใด ต้องกำหนดต่อด้วย `UpdateRolePage`
+
+        **Body** `nameTh`, `levelSecretId` (บังคับ) = `id` ของชั้นความลับที่เปิดใช้งาน จาก `ListOfValues/GetLevel` ชุด `SECRET`,
+        `nameEn` (ไม่ส่ง = ใช้ชื่อไทย), `isDefault` (`T` = ตัวที่เป็นค่าเริ่มต้นเดิมจะกลายเป็น `F`),
+        `isAdmin` (เก็บค่าอย่างเดียว ไม่ให้สิทธิ์อะไร)
+
+        **ผลลัพธ์** 201 บทบาทที่สร้าง · **Error** 400 ข้อมูลไม่ถูกต้อง
+        """)]
+    [ProducesResponseType(typeof(AdminRoleResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> AddRole([FromBody] CreateRoleRequest request, CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        var levelSecretId = request.LevelSecretId!.Trim();
+        await CheckSecretLevelAsync(nameof(request.LevelSecretId), levelSecretId, cancellationToken);
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var now = LegacyNow();
+        var role = new TblRole
+        {
+            NameTh = request.NameTh!.Trim(),
+            NameEn = NameEnOrTh(request.NameEn, request.NameTh),
+            LevelSecretId = levelSecretId,
+            IsDefault = request.IsDefault!,
+            IsAdmin = request.IsAdmin!,
+            IsEnable = "T",
+            Created = now,
+            CreatedBy = actingEmployeeId,
+            Updated = now,
+            UpdatedBy = actingEmployeeId,
+        };
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblRole", cancellationToken);
+
+        _db.TblRoles.Add(role);
+        await _db.SaveChangesAsync(cancellationToken);
+        await ClearOtherDefaultRolesAsync(role, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, await LoadRoleAsync(role.Id, cancellationToken));
+    }
+
+    /// <summary>
+    /// แก้ชื่อ ชั้นความลับ ค่าเริ่มต้น และสถานะเปิด/ปิดของบทบาท ปิดบทบาทของตัวเอง หรือบทบาทที่ยังมีพนักงานใช้อยู่ไม่ได้ (409)
+    /// </summary>
+    [HttpPut("UpdateRole")]
+    [RequirePage(PageCodes.Role, PageRight.Update, AlwaysEnforce = true)]
+    [EndpointSummary("แก้ไขบทบาท (ชื่อ ชั้นความลับ ค่าเริ่มต้น เปิด/ปิด)")]
+    [EndpointDescription("""
+        **Query** `id` (บังคับ)
+
+        **Body** `nameTh`, `levelSecretId`, `isDefault`, `isAdmin`, `isEnable` (บังคับ), `nameEn` (ไม่ส่ง = ใช้ชื่อไทย)
+        `levelSecretId` ต้องเป็นชั้นความลับที่เปิดใช้งาน หรือค่าเดิมของบทบาท
+
+        **ระวัง** กฎเปิดเรื่องซ้ำหลังปิดเกิน 60 นาที (`Services/UpdateService`) จับบทบาทจาก `nameEn` ว่า `System Admin`,
+        `Supervisor`, `Super User` เปลี่ยนชื่อเหล่านี้แล้วสิทธิ์นั้นจะหายไป
+
+        **ผลลัพธ์** 200 บทบาทหลังแก้
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบ · 409 ปิดบทบาทของตัวเอง หรือบทบาทที่ยังมีพนักงานที่เปิดใช้งานใช้อยู่
+        """)]
+    [ProducesResponseType(typeof(AdminRoleResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> UpdateRole(
+        [FromQuery, Required] string? id,
+        [FromBody] UpdateRoleRequest request,
+        CancellationToken cancellationToken) =>
+        ChangeRoleAsync(
+            id!,
+            role =>
+            {
+                role.NameTh = request.NameTh!.Trim();
+                role.NameEn = NameEnOrTh(request.NameEn, request.NameTh);
+                role.LevelSecretId = request.LevelSecretId!.Trim();
+                role.IsDefault = request.IsDefault!;
+                role.IsAdmin = request.IsAdmin!;
+                role.IsEnable = request.IsEnable!;
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// ลบบทบาทโดยปิดใช้งาน (<c>IsEnable = F</c>) แถวและสิทธิ์ต่อหน้ายังอยู่ เปิดกลับด้วย <see cref="UpdateRole"/>
+    /// ปิดบทบาทของตัวเอง หรือบทบาทที่ยังมีพนักงานใช้อยู่ไม่ได้ (409)
+    /// </summary>
+    [HttpDelete("DeleteRole")]
+    [RequirePage(PageCodes.Role, PageRight.Delete, AlwaysEnforce = true)]
+    [EndpointSummary("ลบบทบาท (ปิดใช้งาน)")]
+    [EndpointDescription("""
+        ปิดใช้งาน (`IsEnable = F`) แถวและสิทธิ์ต่อหน้ายังอยู่ เปิดกลับด้วย `UpdateRole`
+
+        **Query** `id` (บังคับ) · **ผลลัพธ์** 200 บทบาทหลังปิด
+
+        **Error** 404 ไม่พบ · 409 บทบาทของตัวเอง หรือบทบาทที่ยังมีพนักงานที่เปิดใช้งานใช้อยู่
+        """)]
+    [ProducesResponseType(typeof(AdminRoleResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> DeleteRole([FromQuery, Required] string? id, CancellationToken cancellationToken) =>
+        ChangeRoleAsync(id!, role => role.IsEnable = "F", cancellationToken);
+
+    private async Task<IActionResult> ChangeRoleAsync(
+        string id,
+        Action<TblRole> change,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync("TblRole", cancellationToken);
+
+        var role = await _db.TblRoles.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+        if (role is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลบทบาท"));
+        }
+
+        var wasEnabled = role.IsEnable == "T";
+        var currentLevelSecretId = role.LevelSecretId;
+        change(role);
+
+        // The current level passes unchecked: one legacy role has a value that is no level.
+        if (role.LevelSecretId != currentLevelSecretId)
+        {
+            await CheckSecretLevelAsync(nameof(role.LevelSecretId), role.LevelSecretId, cancellationToken);
+            if (!ModelState.IsValid)
+            {
+                return ValidationProblem(ModelState);
+            }
+        }
+
+        // A disabled role gives no rights, so its employees would see an empty application.
+        if (wasEnabled && role.IsEnable == "F")
+        {
+            if (role.Id == User.FindFirst(AuthClaimTypes.Role)?.Value)
+            {
+                return Conflict(new MessageResponse(
+                    StatusCodes.Status409Conflict, "ปิดใช้งานบทบาทของตัวเองไม่ได้"));
+            }
+
+            var employeeCount = await _db.TblEmployees.AsNoTracking()
+                .CountAsync(e => e.RoleId == role.Id && e.IsEnable == "T", cancellationToken);
+            if (employeeCount > 0)
+            {
+                return Conflict(new MessageResponse(
+                    StatusCodes.Status409Conflict,
+                    $"ปิดใช้งานไม่ได้ เพราะยังมีพนักงานใช้บทบาทนี้อยู่ {employeeCount} คน"));
+            }
+        }
+
+        // Saving values that did not change keeps the row's Updated.
+        if (_db.Entry(role).State == EntityState.Modified)
+        {
+            role.Updated = LegacyNow();
+            role.UpdatedBy = actingEmployeeId;
+            await _db.SaveChangesAsync(cancellationToken);
+            await ClearOtherDefaultRolesAsync(role, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        _permissions.Evict(role.Id);
+
+        return Ok(await LoadRoleAsync(role.Id, cancellationToken));
+    }
+
+    /// <summary><c>TblRole.LevelSecretId</c> ต้องเป็นระดับชุด <c>SECRET</c> ที่เปิดใช้งาน ไม่ใช่ก็ใส่ error ใน <c>ModelState</c></summary>
+    private async Task CheckSecretLevelAsync(string field, string levelId, CancellationToken cancellationToken)
+    {
+        if (!await _db.TblLevels.AsNoTracking().AnyAsync(
+                l => l.Id == levelId && l.LevelType == LevelTypes.Secret && l.IsEnable == "T", cancellationToken))
+        {
+            ModelState.AddModelError(field, $"No enabled SECRET TblLevel row with Id '{levelId}'.");
+        }
+    }
+
+    /// <summary>ค่าเริ่มต้นมีได้ตัวเดียว ด้วยกฎเดียวกับ <see cref="ClearOtherDefaultGendersAsync"/></summary>
+    private async Task ClearOtherDefaultRolesAsync(TblRole role, CancellationToken cancellationToken)
+    {
+        if (role.IsDefault != "T")
+        {
+            return;
+        }
+
+        await _db.TblRoles
+            .Where(r => r.Id != role.Id && r.IsDefault == "T")
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDefault, "F"), cancellationToken);
+    }
+
+    private Task<AdminRoleResponse> LoadRoleAsync(string id, CancellationToken cancellationToken) =>
+        ProjectRoles(_db.TblRoles.AsNoTracking().Where(r => r.Id == id)).FirstAsync(cancellationToken);
+
+    private IQueryable<AdminRoleResponse> ProjectRoles(IQueryable<TblRole> roles) =>
+        roles.Select(r => new AdminRoleResponse
+        {
+            Id = r.Id,
+            NameTh = r.NameTh,
+            NameEn = r.NameEn,
+            LevelSecretId = r.LevelSecretId,
+            LevelSecretName = _db.TblLevels.Where(l => l.Id == r.LevelSecretId).Select(l => l.NameTh).FirstOrDefault(),
+            IsDefault = r.IsDefault,
+            IsAdmin = r.IsAdmin,
+            IsEnable = r.IsEnable,
+            EmployeeCount = _db.TblEmployees.Count(e => e.RoleId == r.Id && e.IsEnable == "T"),
+        });
+
+    /// <summary>คืนทะเบียนหน้า (<c>TblPage</c>) ทุกแถวรวมที่ปิดใช้งาน อ่านอย่างเดียว เพราะโค้ดอ้างหน้าด้วย <see cref="PageCodes"/></summary>
+    [HttpGet("GetPage")]
+    [RequirePage(PageCodes.Page)]
+    [EndpointSummary("ทะเบียนหน้า (แท็บและเมนูย่อย) ที่กำหนดสิทธิ์ได้")]
+    [EndpointDescription("""
+        คืนหน้า (`TblPage`) ทุกแถวรวมที่ปิดใช้งาน `code` คือชื่อที่ API และ frontend ใช้อ้างหน้า
+        `pageAdmin = T` = แท็บผู้ดูแลระบบและเมนูย่อย อ่านอย่างเดียว การเพิ่มหน้าต้องแก้โค้ดด้วยทุกครั้ง
+
+        **Query** `isEnable` `T` / `F` / ไม่ส่ง = ทั้งหมด · เอกสารเต็ม: `docs/Permission.md`
+        """)]
+    [ProducesResponseType(typeof(IEnumerable<AdminPageResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetPage([FromQuery] string? isEnable, CancellationToken cancellationToken)
+    {
+        if (!TryParseIsEnable(isEnable, out var enable))
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var query = _db.TblPages.AsNoTracking();
+        if (enable is not null)
+        {
+            query = query.Where(p => p.IsEnable == enable);
+        }
+
+        return Ok(await query
+            .OrderBy(p => p.PageAdmin)
+            .ThenBy(p => p.PageFileName)
+            .Select(p => new AdminPageResponse
+            {
+                Id = p.Id,
+                Code = p.PageFileName,
+                NameTh = p.PageNameTh,
+                NameEn = p.PageNameEn,
+                PageAdmin = p.PageAdmin,
+                IsEnable = p.IsEnable,
+            })
+            .ToListAsync(cancellationToken));
+    }
+
+    /// <summary>สิทธิ์ของบทบาทหนึ่งในทุกหน้าที่เปิดใช้งาน หน้าที่ยังไม่มีแถวใน <c>TblRolePage</c> ได้ flag เป็น F ทั้งหมด</summary>
+    [HttpGet("GetRolePage")]
+    [RequirePage(PageCodes.RolePage)]
+    [EndpointSummary("สิทธิ์ต่อหน้าของบทบาท")]
+    [EndpointDescription("""
+        คืนทุกหน้าที่เปิดใช้งาน พร้อมสิทธิ์ของบทบาทนั้น (`TblRolePage`)
+        หน้าที่บทบาทยังไม่มีแถวได้ `hasRow: false` และ flag เป็น `F` ทั้งหมด
+
+        **Query** `roleId` (บังคับ) = `id` จาก `GetRole`
+
+        **ผลลัพธ์** 200 สิทธิ์ของบทบาท · **Error** 400 ไม่ได้ส่ง `roleId` · 404 ไม่พบบทบาท · เอกสารเต็ม: `docs/Permission.md`
+        """)]
+    [ProducesResponseType(typeof(RolePageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetRolePage(
+        [FromQuery, Required] string? roleId,
+        CancellationToken cancellationToken)
+    {
+        var role = await _db.TblRoles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == roleId, cancellationToken);
+        return role is null
+            ? NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลบทบาท"))
+            : Ok(await LoadRolePagesAsync(role, cancellationToken));
+    }
+
+    /// <summary>
+    /// บันทึกสิทธิ์ทั้งชุดของบทบาท หน้าที่ไม่ได้ส่งมาถูกลบแถว แถวที่ไม่เปลี่ยนคง <c>Updated</c> เดิม
+    /// แถวของหน้าที่ปิดใช้งานไม่ถูกแตะ เพราะ <see cref="GetRolePage"/> ไม่ได้แสดง
+    /// </summary>
+    [HttpPut("UpdateRolePage")]
+    [RequirePage(PageCodes.RolePage, PageRight.Update, AlwaysEnforce = true)]
+    [EndpointSummary("บันทึกสิทธิ์ต่อหน้าของบทบาท (ทั้งชุด)")]
+    [EndpointDescription("""
+        แทนที่สิทธิ์ทั้งชุดของบทบาท **หน้าที่ไม่ได้ส่งมาจะเสียสิทธิ์** จึงต้องส่งครบทุกหน้าจาก `GetRolePage`
+
+        **Body** `roleId`, `pages[]` แต่ละรายการมี `pageId` (หน้าที่เปิดใช้งาน ห้ามซ้ำ) และ flag 8 ตัว `T`/`F` ครบทุกตัว:
+        `isOpen`, `isInsert`, `isUpdate`, `isDelete`, `isSearch`, `isDownload`, `isPrint`, `isAdmin`
+
+        **ผลลัพธ์** 200 สิทธิ์หลังบันทึก (รูปเดียวกับ `GetRolePage`) มีผลกับผู้ใช้ที่ login อยู่ภายใน 60 วินาที
+
+        **Error** 400 ข้อมูลไม่ถูกต้อง · 404 ไม่พบบทบาท ·
+        409 ถอดสิทธิ์เปิดหรือแก้หน้า `RolePage` ออกจากบทบาทของตัวเอง (จะไม่มีใครแก้สิทธิ์คืนได้)
+        """)]
+    [ProducesResponseType(typeof(RolePageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateRolePage(
+        [FromBody] UpdateRolePageRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return NoEmployee();
+        }
+
+        var roleId = request.RoleId!.Trim();
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync($"RolePage:{roleId}", cancellationToken);
+
+        var role = await _db.TblRoles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == roleId, cancellationToken);
+        if (role is null)
+        {
+            return NotFound(new MessageResponse(StatusCodes.Status404NotFound, "ไม่พบข้อมูลบทบาท"));
+        }
+
+        var enabledPages = await _db.TblPages.AsNoTracking()
+            .Where(p => p.IsEnable == "T")
+            .ToDictionaryAsync(p => p.Id, p => p.PageFileName, cancellationToken);
+
+        var items = new Dictionary<string, UpdateRolePageItem>();
+        foreach (var item in request.Pages!)
+        {
+            var pageId = item?.PageId?.Trim() ?? string.Empty;
+            if (!enabledPages.ContainsKey(pageId))
+            {
+                ModelState.AddModelError(nameof(request.Pages), $"No enabled page with id '{pageId}'.");
+            }
+            else if (!items.TryAdd(pageId, item!))
+            {
+                ModelState.AddModelError(nameof(request.Pages), $"Page '{pageId}' is listed more than once.");
+            }
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        if (role.Id == User.FindFirst(AuthClaimTypes.Role)?.Value
+            && !items.Any(i => enabledPages[i.Key] == PageCodes.RolePage
+                && i.Value.IsOpen == "T" && i.Value.IsUpdate == "T"))
+        {
+            return Conflict(new MessageResponse(
+                StatusCodes.Status409Conflict,
+                "ถอดสิทธิ์หน้ากำหนดสิทธิ์ (RolePage) ออกจากบทบาทของตัวเองไม่ได้"));
+        }
+
+        var enabledPageIds = enabledPages.Keys.ToList();
+        var rows = await _db.TblRolePages
+            .Where(rp => rp.RoleId == role.Id && enabledPageIds.Contains(rp.PageId))
+            .OrderBy(rp => rp.Created)
+            .ThenBy(rp => rp.Id)
+            .ToListAsync(cancellationToken);
+
+        var now = NowToSecond();
+        foreach (var row in rows)
+        {
+            // Taking the item out leaves the pages that need a new row, and removes a second row of one page.
+            if (!items.Remove(row.PageId, out var item))
+            {
+                _db.TblRolePages.Remove(row);
+                continue;
+            }
+
+            SetRights(row, item);
+            if (_db.Entry(row).State == EntityState.Modified)
+            {
+                row.Updated = now;
+                row.UpdatedBy = actingEmployeeId;
+            }
+        }
+
+        foreach (var (pageId, item) in items)
+        {
+            var row = new TblRolePage
+            {
+                RoleId = role.Id,
+                PageId = pageId,
+                Created = now,
+                CreatedBy = actingEmployeeId,
+                Updated = now,
+                UpdatedBy = actingEmployeeId,
+            };
+            SetRights(row, item);
+            _db.TblRolePages.Add(row);
+        }
+
+        var changes = await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        _permissions.Evict(role.Id);
+
+        _logger.LogInformation(
+            "Page rights of role {RoleId} ({RoleName}) saved by {ActingEmployeeId}: {Changes} rows changed.",
+            role.Id,
+            role.NameEn,
+            actingEmployeeId,
+            changes);
+
+        return Ok(await LoadRolePagesAsync(role, cancellationToken));
+    }
+
+    private static void SetRights(TblRolePage row, UpdateRolePageItem item)
+    {
+        row.IsOpen = item.IsOpen!;
+        row.IsInsert = item.IsInsert!;
+        row.IsUpdate = item.IsUpdate!;
+        row.IsDelete = item.IsDelete!;
+        row.IsSearch = item.IsSearch!;
+        row.IsDownload = item.IsDownload!;
+        row.IsPrint = item.IsPrint!;
+        row.IsAdmin = item.IsAdmin!;
+        row.IsEnable = "T";
+    }
+
+    private async Task<RolePageResponse> LoadRolePagesAsync(TblRole role, CancellationToken cancellationToken)
+    {
+        var pages = await _db.TblPages.AsNoTracking()
+            .Where(p => p.IsEnable == "T")
+            .OrderBy(p => p.PageAdmin)
+            .ThenBy(p => p.PageFileName)
+            .ToListAsync(cancellationToken);
+        var rows = (await _db.TblRolePages.AsNoTracking()
+                .Where(rp => rp.RoleId == role.Id && rp.IsEnable == "T")
+                .OrderBy(rp => rp.Created)
+                .ThenBy(rp => rp.Id)
+                .ToListAsync(cancellationToken))
+            .ToLookup(rp => rp.PageId);
+
+        return new RolePageResponse
+        {
+            RoleId = role.Id,
+            RoleNameTh = role.NameTh,
+            RoleNameEn = role.NameEn,
+            Pages = pages.Select(p =>
+            {
+                // The oldest row counts when there are two, as in PagePermissionService.
+                var row = rows[p.Id].FirstOrDefault();
+                return new RolePageItemResponse
+                {
+                    PageId = p.Id,
+                    Code = p.PageFileName,
+                    NameTh = p.PageNameTh,
+                    NameEn = p.PageNameEn,
+                    PageAdmin = p.PageAdmin,
+                    HasRow = row is not null,
+                    IsOpen = row?.IsOpen ?? "F",
+                    IsInsert = row?.IsInsert ?? "F",
+                    IsUpdate = row?.IsUpdate ?? "F",
+                    IsDelete = row?.IsDelete ?? "F",
+                    IsSearch = row?.IsSearch ?? "F",
+                    IsDownload = row?.IsDownload ?? "F",
+                    IsPrint = row?.IsPrint ?? "F",
+                    IsAdmin = row?.IsAdmin ?? "F",
+                };
+            }).ToList(),
+        };
+    }
+
     // ----- Secret: read-only views of what was saved in TblService / TblContact / TblActivity -----
 
     /// <summary>
@@ -2344,6 +2903,7 @@ public class AdminController : ControllerBase
     /// ทุกคอลัมน์ค่าดิบ และมีชื่อของ id แต่ละตัวคู่กัน ชื่อเป็น null ทั้งที่ id มีค่า = id นั้นไม่มีในตาราง lookup
     /// </summary>
     [HttpGet("Secret/Services")]
+    [RequirePage(PageCodes.Secret)]
     [EndpointSummary("ตรวจข้อมูล: เรื่อง (TblService) ตามที่บันทึกจริง แบ่งหน้า")]
     [EndpointDescription("""
         สำหรับตรวจข้อมูลแทนการเปิด SSMS (อ่านอย่างเดียว) คืนเรื่องรวมที่ปิดใช้งาน ใหม่สุดก่อน
@@ -2417,6 +2977,7 @@ public class AdminController : ControllerBase
     /// พร้อมชื่อประเภท ช่องทาง ภูมิภาค และผู้รับสาย
     /// </summary>
     [HttpGet("Secret/Contacts")]
+    [RequirePage(PageCodes.Secret)]
     [EndpointSummary("ตรวจข้อมูล: การรับสาย (TblContact) ตามที่บันทึกจริง แบ่งหน้า")]
     [EndpointDescription("""
         สำหรับตรวจข้อมูลแทนการเปิด SSMS (อ่านอย่างเดียว) คืนสายที่รับ (หนึ่งแถวต่อสาย) ใหม่สุดก่อนตาม `contactStart`
@@ -2495,6 +3056,7 @@ public class AdminController : ControllerBase
     /// <c>TblActivity</c> ทุก Line (รวมที่ลบแล้ว) และ <c>TblContact</c> ทุกแถวที่เรื่องหรือ activity ชี้ไป
     /// </summary>
     [HttpGet("Secret/Service")]
+    [RequirePage(PageCodes.Secret)]
     [EndpointSummary("ตรวจข้อมูล: เรื่องเดียวแบบเต็ม พร้อมงานทุก Line และสายที่เกี่ยวข้อง")]
     [EndpointDescription("""
         สำหรับตรวจข้อมูลแทนการเปิด SSMS (อ่านอย่างเดียว) คืนเรื่องเดียวรวมที่ปิดใช้งาน พร้อมงาน (`TblActivity`)

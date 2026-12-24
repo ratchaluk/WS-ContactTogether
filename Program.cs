@@ -6,6 +6,7 @@ using ContactTogetherApi.Helper;
 using ContactTogetherApi.Realtime;
 using ContactTogetherApi.Reports.Export;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -104,9 +105,21 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
                 context.HttpContext.Items[SessionService.SessionExpiresAtItem] = expiresAt.Value;
             },
+            // A missing page right ([RequirePage]) is the only thing that forbids a logged-in caller here.
+            OnForbidden = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return context.Response.WriteAsJsonAsync(
+                    new MessageResponse(StatusCodes.Status403Forbidden, PagePermissionService.ForbiddenMessage),
+                    context.HttpContext.RequestAborted);
+            },
         };
     });
 
+// Page rights per role ([RequirePage], TblRolePage). Only logged while Permissions:Enforce is false.
+builder.Services.Configure<PermissionSettings>(builder.Configuration.GetSection(PermissionSettings.SectionName));
+builder.Services.AddScoped<IPagePermissionService, PagePermissionService>();
+builder.Services.AddScoped<IAuthorizationHandler, RequirePageHandler>();
 builder.Services.AddAuthorization();
 
 // Real-time inbox (GET /Home/InboxStream) -------------------------------------
@@ -163,6 +176,7 @@ builder.Services.AddSwaggerGen(options =>
 
     // Each action's own description comes from its [EndpointSummary]/[EndpointDescription].
     options.DocumentFilter<SwaggerTagDescriptions>();
+    options.OperationFilter<RequirePageOperationFilter>();
 });
 
 var app = builder.Build();

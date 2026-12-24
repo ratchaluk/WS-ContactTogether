@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using ContactTogetherApi.Auth;
 using ContactTogetherApi.Data;
 using ContactTogetherApi.Dtos;
 using ContactTogetherApi.Helper;
@@ -843,18 +844,29 @@ public class ListOfValuesController : ControllerBase
         }));
     }
 
-    /// <summary>คืนรายการบทบาท (<c>TblRole</c>) ที่เปิดใช้งาน สำหรับ drop-down บทบาท</summary>
+    /// <summary>
+    /// คืนรายการบทบาท (<c>TblRole</c>) ที่เปิดใช้งาน สำหรับ drop-down บทบาท ส่ง <paramref name="assignable"/> เป็น true
+    /// = เฉพาะบทบาทที่ผู้เรียกตั้งให้พนักงานได้ (<see cref="AssignableRoles"/>)
+    /// </summary>
     [HttpGet("GetRole")]
     [Authorize]
     [EndpointSummary("รายการบทบาท สำหรับ drop-down")]
     [EndpointDescription("""
         คืนบทบาท (`TblRole`) ที่เปิดใช้งาน ส่ง `id` เป็น `roleId` ของ `UserManagement/AddEmployee` / `UpdateEmployee`
+
+        **Query** `assignable` `true` = เฉพาะบทบาทที่ผู้เรียกตั้งให้พนักงานได้ คือชั้นความลับไม่สูงกว่าบทบาทของผู้เรียก
+        (ใช้กับฟอร์มพนักงาน ค่าอื่นจะได้ 403 ตอนบันทึก) · ไม่ส่ง = ทั้งหมด
         """)]
     [ProducesResponseType(typeof(IEnumerable<RoleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GetRole(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetRole(
+        CancellationToken cancellationToken,
+        [FromQuery] bool assignable = false)
     {
-        var roles = await _db.TblRoles
+        var query = assignable
+            ? AssignableRoles.For(_db, User.FindFirst(AuthClaimTypes.Role)?.Value)
+            : _db.TblRoles;
+        var roles = await query
             .AsNoTracking()
             .Where(r => r.IsEnable == "T")
             .OrderBy(r => r.NameTh)

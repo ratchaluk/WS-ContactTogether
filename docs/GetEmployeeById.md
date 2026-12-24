@@ -32,6 +32,7 @@
 | 200 | พบพนักงาน | ข้อ 2 |
 | 400 | ไม่ส่ง `id` | ProblemDetails (`errors.id`) |
 | 401 | ไม่มี token, token หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Employee` (ข้อมูลของตัวเองเรียกได้เสมอ) เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | ไม่มีพนักงาน `id` นี้ | `{ "statusCode": 404, "message": "ไม่พบข้อมูลพนักงาน" }` |
 
 ## 3. โค้ดตัวอย่าง (TypeScript)

@@ -52,6 +52,16 @@ public class ServicesController : ControllerBase
     /// </summary>
     private static readonly string[] LateReopenRoleNames = ["System Admin", "Supervisor", "Super User"];
 
+    /// <summary>
+    /// <c>TblStatus.Id</c> ของ "ทำซ้ำ" ใต้สถานะหลัก "ยกเลิก" ที่ <see cref="CancelServices"/> ตั้งให้ ค่าเดียวกับระบบเดิม
+    /// </summary>
+    internal const string DuplicateStatusId = "ED219C0783D7F81CC6B4E2466A678480";
+
+    /// <summary>จำนวนเลขเรื่องสูงสุดต่อครั้งของ <see cref="CancelServices"/></summary>
+    private const int MaxCancelCodes = 100;
+
+    private const string CancelSkippedFinished = "เรื่องนี้ปิดหรือยกเลิกไปแล้ว";
+
     private readonly ApplicationDbContext _db;
     private readonly ILogger<ServicesController> _logger;
     private readonly IInboxNotifier _inboxNotifier;
@@ -1100,6 +1110,163 @@ public class ServicesController : ControllerBase
         var result = await ToResponses(_db.TblServices.AsNoTracking().Where(s => s.Id == serviceId))
             .FirstAsync(cancellationToken);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// ยกเลิกเรื่องหลายเรื่องจากเลขเรื่อง: ตั้งสถานะเป็น "ทำซ้ำ" (<see cref="DuplicateStatusId"/>) ตามระบบเดิม
+    /// (<c>ServiceRepo.cancelListCase</c>) และตั้ง <c>DateClosed</c> ให้ด้วย ต่างจากระบบเดิมที่ยกเลิกเรื่องที่ปิดแล้วได้
+    /// และยกเลิกทุกเรื่องที่เลขซ้ำกัน ที่นี่ข้ามทั้งสองกรณี ไม่เพิ่มงาน (<c>TblActivity</c>) เหมือนระบบเดิม
+    /// </summary>
+    [HttpPost("CancelServices")]
+    [RequirePage(PageCodes.CancelCase, AlwaysEnforce = true)]
+    [EndpointSummary("ยกเลิกเคสหลายเรื่องจากเลขเรื่อง")]
+    [EndpointDescription("""
+        ตั้งสถานะเรื่องเป็น "ทำซ้ำ" (อยู่ในกลุ่มยกเลิก) พร้อมวันปิดเรื่อง เรื่องจะหายจากหน้าแรกและรายการรับ
+        เปิดกลับได้ด้วย `UpdateService` (กฎเปิดเรื่องซ้ำเดิม)
+
+        **Body** `codes` (บังคับ) เลขเรื่อง 1–100 เลข เลขว่างและเลขที่ซ้ำกันในรายการถูกตัดออก
+
+        **ผลลัพธ์** 200 ทุกเลขที่ส่งมาอยู่ในรายการใดรายการหนึ่ง
+        - `cancelledCodes` ยกเลิกแล้ว
+        - `notFoundCodes` ไม่พบเรื่อง หรือเรื่องถูกลบ
+        - `skippedCodes` ไม่ได้ยกเลิก พร้อม `reason` ที่แสดงผู้ใช้ได้: เรื่องปิดหรือยกเลิกไปแล้ว
+          หรือมีเรื่องที่ยังเปิดอยู่มากกว่า 1 เรื่องใช้เลขเดียวกัน (ให้ยกเลิกจากหน้าเรื่อง)
+
+        **Error** 400 ไม่มีเลข หรือเกิน 100 เลข · 409 สถานะ "ทำซ้ำ" ในฐานข้อมูลยังไม่ใช่ประเภทยกเลิก
+        (ยังไม่ได้รัน `docs/sql/patch-role-permission.sql`) ไม่มีอะไรถูกบันทึก
+
+        เอกสารเต็ม: `docs/Permission.md`
+        """)]
+    [ProducesResponseType(typeof(CancelServicesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CancelServices(
+        [FromBody] CancelServicesRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actingEmployeeId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrEmpty(actingEmployeeId))
+        {
+            return Unauthorized(new MessageResponse(
+                StatusCodes.Status401Unauthorized,
+                "Token has no sub claim; cannot attribute the update."));
+        }
+
+        var codes = request.Codes!.Select(Normalize).OfType<string>().Distinct().ToList();
+        if (codes.Count is 0 or > MaxCancelCodes)
+        {
+            ModelState.AddModelError(nameof(request.Codes), $"Send 1 to {MaxCancelCodes} service codes.");
+            return ValidationProblem(ModelState);
+        }
+
+        // With any other type the services would get a DateClosed and still count as open.
+        var duplicateIsType = await LoadStatusIsTypeAsync(DuplicateStatusId, StatusTypes.Service, cancellationToken);
+        if (duplicateIsType != StatusIsTypes.Cancel)
+        {
+            _logger.LogError(
+                "CancelServices: status {StatusId} is {IsType}, not CANCEL. Run docs/sql/patch-role-permission.sql.",
+                DuplicateStatusId,
+                duplicateIsType ?? "missing");
+            return Conflict(new MessageResponse(
+                StatusCodes.Status409Conflict,
+                "ยังยกเลิกเคสไม่ได้ เพราะสถานะ \"ทำซ้ำ\" ยังไม่ได้ตั้งเป็นประเภทยกเลิก กรุณาแจ้งผู้ดูแลระบบ"));
+        }
+
+        var services = (await _db.TblServices.AsNoTracking()
+                .Where(s => codes.Contains(s.Code!) && s.IsEnable == "T")
+                .Select(s => new
+                {
+                    s.Id,
+                    s.Code,
+                    IsType = _db.TblStatuses.Where(t => t.Id == s.StatusId).Select(t => t.IsType).FirstOrDefault(),
+                })
+                .ToListAsync(cancellationToken))
+            .ToLookup(s => s.Code);
+
+        var response = new CancelServicesResponse();
+        var toCancel = new List<(string Code, string Id)>();
+        foreach (var code in codes)
+        {
+            // Code is not unique: some codes belong to two or three different services.
+            var open = services[code].Where(s => !StatusIsTypes.IsFinished(s.IsType)).ToList();
+            if (!services[code].Any())
+            {
+                response.NotFoundCodes.Add(code);
+            }
+            else if (open.Count == 1)
+            {
+                toCancel.Add((code, open[0].Id));
+            }
+            else
+            {
+                Skip(code, open.Count == 0
+                    ? CancelSkippedFinished
+                    : $"มีเรื่องที่ยังเปิดอยู่ {open.Count} เรื่องใช้เลขนี้ กรุณายกเลิกจากหน้าเรื่อง");
+            }
+        }
+
+        var now = Now();
+        var cancelledIds = new List<string>();
+        ILookup<string, string?> waitingOwners;
+        await using (var transaction = await _db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            // In id order, so two requests with the same services cannot wait for each other's rows.
+            foreach (var (code, id) in toCancel.OrderBy(s => s.Id, StringComparer.Ordinal))
+            {
+                // The status is checked again in the UPDATE: someone may have closed the service since the read.
+                var updated = await _db.TblServices
+                    .Where(s => s.Id == id && s.IsEnable == "T"
+                        && !_db.TblStatuses.Any(t => t.Id == s.StatusId
+                            && (t.IsType == StatusIsTypes.Close || t.IsType == StatusIsTypes.Cancel)))
+                    .ExecuteUpdateAsync(
+                        set => set
+                            .SetProperty(s => s.StatusId, DuplicateStatusId)
+                            .SetProperty(s => s.DateClosed, s => s.DateClosed ?? now)
+                            .SetProperty(s => s.Updated, now)
+                            .SetProperty(s => s.UpdatedBy, actingEmployeeId),
+                        cancellationToken);
+                if (updated == 0)
+                {
+                    Skip(code, CancelSkippedFinished);
+                    continue;
+                }
+
+                cancelledIds.Add(id);
+                response.CancelledCodes.Add(code);
+            }
+
+            // The inbox lists open services only, so their operations still waiting for receipt leave it.
+            waitingOwners = (await _db.TblActivities.AsNoTracking()
+                    .Where(a => cancelledIds.Contains(a.ServiceId!)
+                        && a.IsEnable == "T" && a.IsReceived == "F" && a.OwnerId != null)
+                    .Select(a => new { a.ServiceId, a.OwnerId })
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
+                .ToLookup(a => a.ServiceId!, a => a.OwnerId);
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        foreach (var service in waitingOwners)
+        {
+            NotifyInbox(InboxSignalReasons.Updated, service.Key, service.ToArray());
+        }
+
+        _logger.LogInformation(
+            "{Count} services cancelled by {ActingEmployeeId}: {Codes}.",
+            response.CancelledCodes.Count,
+            actingEmployeeId,
+            string.Join(", ", response.CancelledCodes));
+
+        response.Message = response.CancelledCodes.Count == 0
+            ? "ไม่มีเรื่องที่ยกเลิกได้"
+            : $"ปรับปรุงข้อมูลเรียบร้อยแล้ว จำนวน {response.CancelledCodes.Count} เคส";
+        return Ok(response);
+
+        void Skip(string code, string reason) =>
+            response.SkippedCodes.Add(new SkippedServiceResponse { Code = code, Reason = reason });
     }
 
     /// <summary>

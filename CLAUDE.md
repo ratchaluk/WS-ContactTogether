@@ -107,7 +107,8 @@ these with free-form Thai messages.
 - [Auth/](Auth/): hand-written auth services. The singletons: `JwtTokenService`
   issues tokens, `PasswordVerifier` checks `TblEmployee.UserPassword`, and
   `MemoryTokenRevocationStore` holds logged-out `jti` values. `SessionService` (scoped) owns
-  `TblSession`/`TblLoginHistory` (see Authentication).
+  `TblSession`/`TblLoginHistory`, and `PagePermissionService` (scoped) reads the page rights of a role for
+  `[RequirePage]` (see Authentication).
 - [Realtime/](Realtime/): `InboxNotifier` (singleton `IInboxNotifier`) pushes "inbox may have changed"
   signals to the open `GET /Home/InboxStream` connections of an employee (see `HomeController` below).
 - [Data/ApplicationDbContext.cs](Data/ApplicationDbContext.cs): a single `partial` DbContext with
@@ -122,11 +123,12 @@ these with free-form Thai messages.
 ### Controllers
 
 - `AuthController`: `POST /Auth/login`, `POST /Auth/logout`.
-- `UserManagementController` (`POST AddEmployee`, `GET GetEmployeeProfile` for the caller,
+- `UserManagementController` (`POST AddEmployee`, `GET GetEmployeeProfile` and `GET GetMyPermission` for the caller,
   `GET GetAllEmployee` (paged table rows; its text filters compare in `Thai_100_BIN2`, because the linguistic
   Thai collation makes `LIKE` miss partly typed names), `GET GetEmployeeById` and `PUT UpdateEmployee` for
   the admin page; the update replaces every editable column but never the user name, password or picture,
-  and replaces the groups only when `groupIds` is sent, because null means keep), `AccountController` (`POST accounts`,
+  and replaces the groups only when `groupIds` is sent, because null means keep; its role rules are under Page rights),
+  `AccountController` (`POST accounts`,
   `GET by-phone`), and `ListOfValuesController` (`GET channels`, lookup lists for UI drop-downs;
   `GetEmployeeGroup` + `GetEmployeeByGroup` feed the กลุ่ม/ผู้รับ drop-downs of the operation form;
   `GetRegionByPhoneNo` maps a phone number to its `TblRegion`; `GetCategory` lists every enabled `TblCategory` of all
@@ -140,9 +142,8 @@ these with free-form Thai messages.
   lookup ids (`GenderId`, `RoleId`, `AreaId`, …) against their tables in a `ValidateLookupsAsync`
   helper before inserting.
 - `ReportController`: `POST /Report/GetReport01`…`GetReport07`, each a large multi-join LINQ query
-  over `TblService`. `GetReportXX` are **anonymous at the moment** (`[Authorize]` is commented out
-  on the class). The export actions are anonymous too for now: their own `[Authorize]` is commented
-  out while the exports are being tested. It is a `partial` class. Its DTOs
+  over `TblService`. The whole class, exports included, needs a token and the `Report` page right
+  (`[RequirePage]` on the class, since 2026-12-24). It is a `partial` class. Its DTOs
   (`ServiceRequestReportRequest*`, `ServiceRequestReportDto`, …) live in
   [Dtos/RequestModel.cs](Dtos/RequestModel.cs) and [Dtos/ResponseModel.cs](Dtos/ResponseModel.cs)
   in the **global namespace**. Every report takes `ServiceRequestReportDateTimeRequest` (04 and 07
@@ -167,10 +168,8 @@ these with free-form Thai messages.
     method, so a file always matches the screen.
 - **Exports**: `POST /Report/ExportReport01`…`07?format=xlsx|pdf`
   ([Controllers/ReportController.Export.cs](Controllers/ReportController.Export.cs)) take the
-  `GetReportXX` body, ignore paging, and return a file. `[Authorize]` on each action is commented
-  out during testing (re-enable it before release, since the files hold callers' names and phone
-  numbers). The `report-export` concurrency limiter (`ReportExport:MaxConcurrent`, default 2) answers 429 beyond
-  that. Layouts (title, columns, legacy value formats) are in
+  `GetReportXX` body, ignore paging, and return a file. The `report-export` concurrency limiter
+  (`ReportExport:MaxConcurrent`, default 2) answers 429 beyond that. Layouts (title, columns, legacy value formats) are in
   [Reports/ReportLayouts.cs](Reports/ReportLayouts.cs) and follow the legacy samples in
   `docs/report01.pdf`–`report06.pdf`. The writers in [Reports/Export/](Reports/Export/) are generic:
   Excel via SpreadCheetah (streams rows), PDF via QuestPDF (Community licence, Sarabun font embedded
@@ -191,7 +190,8 @@ controllers. Never put `ex.Message` in a response.
 |---|---|---|
 | 200 | Success, **including a report with no rows** (`data: []`) | `PagedEnvelope<T>`, or the file for exports |
 | 400 | Bad input: missing field, wrong format, start after finish, malformed JSON | ProblemDetails |
-| 401 | No token, an expired token, or a logged-out token (once `[Authorize]` is back on) | empty (JwtBearer) |
+| 401 | No token, an expired token, or a logged-out token | empty (JwtBearer) |
+| 403 | The role lacks the page right (`ไม่มีสิทธิ์ใช้งานส่วนนี้`), or a rule of the action forbids it | `MessageResponse` |
 | 429 | Too many exports running at once | `MessageResponse` |
 | 500 | Unexpected failure. Log it and answer `เกิดข้อผิดพลาดภายในระบบ` | `MessageResponse` |
 
@@ -208,11 +208,11 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   signals; the client reloads `GetInboxServices`. It pings every 25 s (Vercel cuts proxied streams
   silent for 120 s) and closes on logout, token expiry or after 30 min. The signals come from
   `ServicesController.NotifyInbox`, called after the change is saved in `AddNewServiceOperations`,
-  `UpdateServiceOperations`, `DeleteServiceOperations`, `ReceiveService` and `UpdateService` (on close or
-  reopen). **Any new code that changes `TblActivity.OwnerId`/`IsReceived`/`IsEnable`/`StatusId`, or a
+  `UpdateServiceOperations`, `DeleteServiceOperations`, `ReceiveService`, `CancelServices` and `UpdateService` (on
+  close or reopen). **Any new code that changes `TblActivity.OwnerId`/`IsReceived`/`IsEnable`/`StatusId`, or a
   service's open/closed state, must call it too.** Frontend guide: [docs/InboxStream.md](docs/InboxStream.md).
   Backend walkthrough of the whole controller: [docs/HomeController.md](docs/HomeController.md).
-- `AdminController` (`[Authorize]` on the class, no role check yet): master data of the admin page, all in
+- `AdminController` (each action has the `[RequirePage]` of its own sub-menu): master data of the admin page, all in
   one file. `GetGroup`/`AddGroup`/`UpdateGroup`/`DeleteGroup` manage `TblUserGroup` (delete means
   `Enable = F`; the next `GroupId` is taken under an app lock).
   `GetGender`/`AddGender`/`UpdateGender`/`DeleteGender` do the same for `TblGender` (delete means `IsEnable = F`; setting `isDefault`
@@ -232,6 +232,10 @@ A request the client cancels (`OperationCanceledException`) is not caught and ge
   ones is renumbered 1..n on every write, as the legacy page did; no groups = everyone; dates are date-only and
   `DateExpire` is the last day shown; [docs/Broadcast.md](docs/Broadcast.md)). Their `GetXxx` include disabled rows, unlike the drop-down
   lists of `ListOfValuesController`. Employees stay in `UserManagementController`.
+  `…Role` manage `TblRole` (disabling the caller's own role, or one that enabled employees still have, is 409; `IsAdmin` is
+  stored only and gives no rights), `GetRolePage`/`UpdateRolePage` the rights of one role as a whole set (a page left out
+  loses its row; the caller cannot take `RolePage` from their own role), and `GetPage` is the read-only page register
+  ([docs/Permission.md](docs/Permission.md)).
   `GET Secret/Services`, `Secret/Contacts` (paged, latest first, disabled rows included) and `Secret/Service?code=|id=`
   are read-only views for checking what was saved without SSMS: every column of `TblService`/`TblContact`/`TblActivity`
   as stored, plus the name behind each id (a null name beside a filled id = an id that matches no row). The detail lists
@@ -271,8 +275,22 @@ Endpoints opt in with `[Authorize]`; anything without it is anonymous.
 - **Claims** — `sub` = `TblEmployee.Id`, `name` = `UserName`, `role` = `RoleId`, `org` =
   `OrganizationId`, `lang` = `DefaultLanguage`. Inbound claim mapping is disabled, so these arrive
   under exactly those names (constants are in [Auth/AuthClaimTypes.cs](Auth/AuthClaimTypes.cs)).
-  `role` is the raw `RoleId`, so `[Authorize(Roles = ...)]` matches ids, not names. Per-page rights
-  must be read from `TblRolePage`.
+  `role` is the raw `RoleId`, so `[Authorize(Roles = ...)]` matches ids, not names. Use `[RequirePage]` instead.
+- **Page rights** (since 2026-12-24, frontend guide [docs/Permission.md](docs/Permission.md), design and decisions
+  [docs/plan-role-permission.md](docs/plan-role-permission.md)) — `[RequirePage(PageCodes.X, PageRight.Insert)]`
+  ([Auth/RequirePageAttribute.cs](Auth/RequirePageAttribute.cs)) requires a token and that flag, plus `IsOpen`, in the
+  `TblRolePage` row of the caller's role. A page is known by its code, `TblPage.PageFileName`
+  ([Auth/PageCodes.cs](Auth/PageCodes.cs)). Rights are cached per role for 60 s; code that writes `TblRole` or
+  `TblRolePage` must call `IPagePermissionService.Evict`. **`Permissions:Enforce` is `false` for now: a missing right is
+  only logged as a warning.** Turn it on after the team has run
+  [docs/sql/patch-role-permission.sql](docs/sql/patch-role-permission.sql); before that QA has no rights at all. Actions
+  with `AlwaysEnforce` (writes to roles and rights, `CancelServices`) answer 403 either way. `Services` (except
+  `CancelServices`), `Account`, `Contact`, `Home` and `ListOfValues` only need a token. Give every new `AdminController`
+  action a `[RequirePage]`; Swagger adds the right to its description by itself.
+  Always on, whatever `Enforce` says: `UpdateEmployee` saves only the profile columns of someone without the `Employee`
+  page who edits themselves (the other fields are ignored, not refused), nobody can change their own role, nobody can give
+  a role with a higher secrecy level than their own ([Helper/AssignableRoles.cs](Helper/AssignableRoles.cs), the legacy
+  rule), and changing someone's role ends all their sessions.
 
 ### Domain shape
 
@@ -290,7 +308,9 @@ declares it from before the DB had the PK, which is now redundant but harmless; 
 which the reports and the legacy application read, so `AddNewService` (for Line 1) and `AddNewServiceOperations`
 require an existing one; the legacy application filled it from the session). `TblReOpenService` logs reopenings
 (`ServiceId` + `Line`, written by `UpdateService`, which answers 403 when the service closed more than 60 minutes
-ago and the token's `role` is not System Admin, Supervisor or Super User by `TblRole.NameEn`; the older `TblReopenedLog`, composite key `SrId` +
+ago and the token's `role` is not System Admin, Supervisor or Super User by `TblRole.NameEn`; `CancelServices` cancels up to
+100 services by `Code`, setting the status "ทำซ้ำ" and `DateClosed`. `Code` is **not unique** (54 codes repeated on 2026-12-24), so it
+skips a code with more than one open service; the older `TblReopenedLog`, composite key `SrId` +
 `Line`, is unused). `TblContact` is the call log: one row per call, written by `POST /Contact/AddNewContact` when the
 agent confirms the call page (before searching or opening a service, never at open-service time; see
 [docs/AddNewContact.md](docs/AddNewContact.md)); reports 05/06 count its rows by the date of `ContactStart` (when the

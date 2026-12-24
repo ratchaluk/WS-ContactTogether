@@ -80,6 +80,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` �
 |---|---|---|
 | 400 | ข้อมูลผิด: `errors.Name` / `errors.RefId` / `errors.IsDefault` / `errors.IsEnable` / `errors.isEnable` (`GetGroup`) / `errors.id` | ProblemDetails |
 | 401 | ไม่มี token, หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Group` เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | ไม่มีกลุ่มนี้ | `{ statusCode, message: "ไม่พบข้อมูลกลุ่ม" }` |
 | 409 | ปิดกลุ่มหลัก (`DeleteGroup` หรือ `isEnable: "F"`) ทั้งที่ยังมีกลุ่มย่อยเปิดอยู่ | `{ statusCode, message: "ปิดใช้งานไม่ได้ เพราะยังมีกลุ่มย่อยที่เปิดใช้งานอยู่" }` แสดงให้ผู้ใช้ได้เลย |
 

@@ -154,6 +154,7 @@ response คือกระทรวงตัวเดียว หลังล�
 |---|---|---|
 | 400 | ข้อมูลผิด: `errors.NameTh` / `errors.NameEn` / `errors.Remark` / `errors.RefId` (ไม่ใช่กระทรวงที่เปิดอยู่) / `errors.IsDefault` / `errors.IsEnable` / `errors.isEnable`, `errors.PageNumber`, `errors.PageSize` (query ของ `GetOrganization`) / `errors.id` (ไม่ส่ง `id`) / JSON ผิดรูป | ProblemDetails |
 | 401 | ไม่มี token, หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Organization` เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | ไม่มีหน่วยงาน id นี้ | `{ statusCode, message: "ไม่พบข้อมูลหน่วยงาน" }` |
 | 409 | เปิดกรมกลับทั้งที่กระทรวงยังปิดอยู่ | `{ statusCode, message: "เปิดใช้งานไม่ได้ เพราะหน่วยงานหลักปิดใช้งานอยู่" }` |
 | 500 | ข้อผิดพลาดฝั่ง server | อย่าพึ่งรูปแบบ |

@@ -1,8 +1,8 @@
 using System.Globalization;
+using ContactTogetherApi.Auth;
 using ContactTogetherApi.Data;
 using ContactTogetherApi.Dtos;
 using ContactTogetherApi.Reports.Export;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -11,7 +11,9 @@ namespace ContactTogetherApi.Controllers;
 
 [ApiController]
 [Route("[controller]")]
-//[Authorize]
+[RequirePage(PageCodes.Report)]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+[ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
 public partial class ReportController : ControllerBase
 {
     /// <summary>Upper bound on <c>PageSize</c> so a single page cannot pull the whole table.</summary>
@@ -48,7 +50,7 @@ public partial class ReportController : ControllerBase
 
         **Error** 400 วันที่ผิดรูปแบบ/สลับกัน หรือค่าหน้าผิด · 500 ระบบผิดพลาด
 
-        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport01` · เอกสารเต็ม: `docs/report-api.md`, `docs/GetReport01-07-08.md`
+        ไฟล์ PDF/Excel: `ExportReport01` · เอกสารเต็ม: `docs/report-api.md`, `docs/GetReport01-07-08.md`
         """)]
     [ProducesResponseType(typeof(PagedEnvelope<ServiceRequestReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -176,7 +178,7 @@ public partial class ReportController : ControllerBase
 
         **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
 
-        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport02` · เอกสารเต็ม: `docs/report-api.md`
+        ไฟล์ PDF/Excel: `ExportReport02` · เอกสารเต็ม: `docs/report-api.md`
         """)]
     [ProducesResponseType(typeof(PagedEnvelope<SrCallbackResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -266,7 +268,7 @@ public partial class ReportController : ControllerBase
 
         **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
 
-        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport03` · เอกสารเต็ม: `docs/report-api.md`
+        ไฟล์ PDF/Excel: `ExportReport03` · เอกสารเต็ม: `docs/report-api.md`
         """)]
     [ProducesResponseType(typeof(PagedEnvelope<SrCallbackResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -357,7 +359,7 @@ public partial class ReportController : ControllerBase
 
         **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
 
-        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport04` · เอกสารเต็ม: `docs/report-api.md`
+        ไฟล์ PDF/Excel: `ExportReport04` · เอกสารเต็ม: `docs/report-api.md`
         """)]
     [ProducesResponseType(typeof(PagedEnvelope<SrCallbackResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -452,7 +454,7 @@ public partial class ReportController : ControllerBase
 
         **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
 
-        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport05` · เอกสารเต็ม: `docs/report-api.md`
+        ไฟล์ PDF/Excel: `ExportReport05` · เอกสารเต็ม: `docs/report-api.md`
         """)]
     [ProducesResponseType(typeof(PagedEnvelope<ClaimContactDailyReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -543,7 +545,7 @@ public partial class ReportController : ControllerBase
 
         **Error** 400 วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
 
-        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport06` · เอกสารเต็ม: `docs/report-api.md`
+        ไฟล์ PDF/Excel: `ExportReport06` · เอกสารเต็ม: `docs/report-api.md`
         """)]
     [ProducesResponseType(typeof(PagedEnvelope<NonServiceContactDailyReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -635,7 +637,7 @@ public partial class ReportController : ControllerBase
 
         **Error** 400 ไม่ได้ส่ง `p_Service` วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
 
-        ตอนนี้ยังไม่ต้องใช้ token · ไฟล์ PDF/Excel: `ExportReport07` · เอกสารเต็ม: `docs/GetReport01-07-08.md`
+        ไฟล์ PDF/Excel: `ExportReport07` · เอกสารเต็ม: `docs/GetReport01-07-08.md`
         """)]
     [ProducesResponseType(typeof(PagedEnvelope<ServiceRequestReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -731,7 +733,7 @@ public partial class ReportController : ControllerBase
 
         **Error** 400 ไม่ได้ส่ง `p_ServiceTitle` วันที่หรือค่าหน้าไม่ถูกต้อง · 500 ระบบผิดพลาด
 
-        ตอนนี้ยังไม่ต้องใช้ token · ยังไม่มี Export · เอกสารเต็ม: `docs/GetReport01-07-08.md`
+        ยังไม่มี Export · เอกสารเต็ม: `docs/GetReport01-07-08.md`
         """)]
     [ProducesResponseType(typeof(PagedEnvelope<ServiceRequestReportDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]

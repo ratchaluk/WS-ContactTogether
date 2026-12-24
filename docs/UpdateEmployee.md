@@ -8,6 +8,9 @@
 > **ปรับ 30 พ.ย. 2026:** แก้**กลุ่มของพนักงาน**ได้ด้วย `groupIds` (ข้อ 2.4) ไม่ส่ง = กลุ่มเดิมไม่เปลี่ยน หน้าจอเดิมจึงใช้ต่อได้โดยไม่ต้องแก้
 > ต้อง restart backend ก่อน
 
+> **ปรับ 24 ธ.ค. 2026:** เพิ่มกฎสิทธิ์ (ข้อ 4): เปลี่ยนบทบาทของตัวเองไม่ได้, ตั้งบทบาทที่ชั้นความลับสูงกว่าตัวเองไม่ได้,
+> คนที่ไม่มีสิทธิ์หน้า `Employee` แก้ได้แค่โปรไฟล์ตัวเอง และเปลี่ยนบทบาทใคร คนนั้นต้อง login ใหม่ รูปแบบ request ไม่เปลี่ยน
+
 > อ้างอิงโค้ด: `Controllers/UserManagementController.cs` (`UpdateEmployee`), `Dtos/UpdateEmployeeRequest.cs`
 
 ---
@@ -17,7 +20,7 @@
 | | |
 |---|---|
 | Method | `PUT` |
-| Auth | **ต้องใช้ token**: `Authorization: Bearer <token>` (ใครที่ login แล้วก็เรียกได้ เหมือน `AddEmployee`) |
+| Auth | **ต้องใช้ token**: `Authorization: Bearer <token>` แก้ตัวเองได้ทุกคน แก้คนอื่นต้องมีสิทธิ์หน้า `Employee` (ข้อ 4) |
 | Query | `id` (บังคับ) = `TblEmployee.Id` ส่งตามที่ได้จาก API (ตัวพิมพ์ต้องตรง) |
 | Body | JSON (`Content-Type: application/json`) ดูข้อ 2 |
 | Backend (dev) | `http://localhost:5018/UserManagement/UpdateEmployee?id=…` |
@@ -26,7 +29,7 @@
 **ลำดับที่แนะนำ**
 
 1. เลือกพนักงาน (เช่น จาก `GET /ListOfValues/GetEmployee`) แล้วโหลดข้อมูลด้วย `GET /UserManagement/GetEmployeeById?id=…` ([GetEmployeeById.md](GetEmployeeById.md))
-2. โหลด drop-down: `GET /ListOfValues/GetGender`, `GetRole`, `GetOrganization`
+2. โหลด drop-down: `GET /ListOfValues/GetGender`, `GetRole?assignable=true`, `GetOrganization`
 3. แปลงข้อมูลเป็นค่าเริ่มต้นของฟอร์ม (**แปลงวันที่ด้วย** ข้อ 2.2) ให้ผู้ใช้แก้
 4. ส่ง **ทุก field** กลับด้วย `PUT` แล้วใช้ response แสดงผลต่อได้เลย (รูปแบบเดียวกับ `GetEmployeeById`)
 
@@ -132,6 +135,7 @@ Authorization: Bearer <token>
 | 200 | บันทึกสำเร็จ | พนักงานหลังแก้ **รูปแบบเดียวกับ `GetEmployeeById`** (ไม่มีรหัสผ่าน วันที่เป็นข้อความแบบเก่า) |
 | 400 | ไม่ส่ง `id`, ขาด field บังคับ, ยาวเกิน, `defaultLanguage` / `isEnable` ไม่ใช่ค่าที่กำหนด, `defaultRowPerPage` นอกช่วง, id ของ lookup ไม่มีอยู่, กลุ่มใน `groupIds` เลือกไม่ได้, วันที่ไม่ใช่ ISO, **ปิดใช้งานบัญชีของตัวเอง**, JSON ผิดรูป | ProblemDetails (`errors.<Field>`) |
 | 401 | ไม่มี token, token หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | ไม่มีสิทธิ์แก้คนอื่น, เปลี่ยนบทบาทของตัวเอง หรือตั้งบทบาทที่ชั้นความลับสูงกว่าตัวเอง (ไม่มีอะไรถูกบันทึก) | `{ "statusCode": 403, "message": "…" }` แสดง `message` ได้ |
 | 404 | ไม่มีพนักงาน `id` นี้ | `{ "statusCode": 404, "message": "ไม่พบข้อมูลพนักงาน" }` |
 | 500 | ข้อผิดพลาดฝั่ง server | อย่าพึ่งรูปแบบ |
 
@@ -150,13 +154,18 @@ Authorization: Bearer <token>
 
 ---
 
-## 4. ข้อควรรู้ (ณ 28 พ.ย. 2026)
+## 4. ข้อควรรู้ (ณ 24 ธ.ค. 2026)
 
 | เรื่อง | ผลกับ frontend |
 |---|---|
+| **แก้คนอื่น** | ต้องมีสิทธิ์หน้า `Employee` (`isUpdate`) ไม่มี = 403 เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) |
+| **แก้ตัวเองโดยไม่มีสิทธิ์หน้านั้น** (หน้า `/profile`) | บันทึกเฉพาะเพศ คำนำหน้า ชื่อ วันเกิด ข้อมูลติดต่อ ตำแหน่ง ภาษา และจำนวนแถวต่อหน้า ส่วน `roleId`, `organizationId`, `dateHire`, `dateExpire`, `isEnable`, `groupIds` ที่ส่งมา**ไม่มีผล** ได้ 200 และค่าเดิมคงอยู่ จึงส่งทั้งก้อนแบบเดิมได้ ควรทำช่องเหล่านี้เป็นอ่านอย่างเดียว |
+| **เปลี่ยนบทบาทของตัวเองไม่ได้** | คนที่มีสิทธิ์หน้า `Employee` ก็ได้ 403 |
+| **ตั้งบทบาทให้คนอื่น** | ชั้นความลับของบทบาทต้องไม่สูงกว่าบทบาทของผู้แก้ ไม่งั้น 403 ใช้ `ListOfValues/GetRole?assignable=true` เป็นตัวเลือก (`AddEmployee` ใช้กฎเดียวกัน) ส่งบทบาทเดิมกลับมาผ่านเสมอ |
+| **เปลี่ยนบทบาท = ออกจากระบบ** | session ทุกเครื่องของพนักงานคนนั้นจบทันที คำขอถัดไปได้ 401 |
 | **ปิดใช้งาน = `isEnable: "F"`** | ไม่มี endpoint ลบพนักงาน คนที่ปิดแล้ว login ไม่ได้ แต่ยังเปิดดูด้วย `GetEmployeeById` และเปิดกลับได้ (หายจาก `ListOfValues/GetEmployee` ซึ่งให้เฉพาะคนที่เปิดใช้งาน) |
 | **ปิดบัญชีตัวเองไม่ได้** | ส่ง `isEnable: "F"` กับ `id` ของคนที่ login อยู่ = 400 ควร disable ช่องนี้เมื่อแก้ตัวเอง |
-| **มีผลตอน login ครั้งถัดไป** | ปิดใช้งาน / เปลี่ยน `dateExpire` / เปลี่ยนบทบาท ไม่ตัด session ที่ใช้อยู่ token เดิมยังใช้ได้จนหมดอายุ |
+| **มีผลตอน login ครั้งถัดไป** | ปิดใช้งาน / เปลี่ยน `dateExpire` ไม่ตัด session ที่ใช้อยู่ token เดิมยังใช้ได้จนหมดอายุ |
 | **ไม่มีตรวจการแก้ชนกัน** | สองคนแก้คนเดียวกันพร้อมกัน คนที่บันทึกทีหลังทับของคนแรก |
 | **ข้อความไม่ถูกตัดช่องว่าง** | ตัดช่องว่างหน้า/หลังก่อนส่ง |
 | **ชื่อผู้ใช้ / รหัสผ่าน / รูป** | ยังไม่มี endpoint แก้ แสดง `userName` เป็นช่องอ่านอย่างเดียว |
@@ -215,6 +224,7 @@ export async function updateEmployee(
   if (res.ok) return res.json();
   if (res.status === 400) throw new Error("ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบ");
   if (res.status === 401) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+  if (res.status === 403) throw new Error((await res.json()).message);
   if (res.status === 404) throw new Error("ไม่พบข้อมูลพนักงาน");
   throw new Error("บันทึกข้อมูลพนักงานไม่สำเร็จ");
 }

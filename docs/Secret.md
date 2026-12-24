@@ -219,6 +219,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` �
 |---|---|---|
 | 400 | `errors.PageNumber`, `errors.PageSize`, `errors.From` (`from` หลัง `to` หรือรูปแบบวันที่ผิด), `errors.To` (รูปแบบผิด), `errors.isEnable`, `errors.IsService`, `errors.id` (`Secret/Service` ส่งทั้ง `id` และ `code` หรือไม่ส่งเลย) | ProblemDetails |
 | 401 | ไม่มี token, หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Secret` เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | `Secret/Service` ไม่พบเรื่อง | `{ statusCode, message: "ไม่พบข้อมูลเรื่อง" }` |
 | 500 | ข้อผิดพลาดฝั่ง server | อย่าพึ่งรูปแบบ |
 

@@ -102,6 +102,7 @@
 | 200 | สำเร็จ (รวมกรณีไม่มีข้อมูล) | ข้อ 3.1 |
 | 400 | `PageNumber` < 1, `PageSize` นอก 1–100, `IsEnable` ไม่ใช่ `T`/`F`, ค่าไม่ใช่ตัวเลข | ProblemDetails (`errors.PageNumber` / `errors.PageSize` / `errors.IsEnable` / `errors.GroupId`) |
 | 401 | ไม่มี token, token หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Employee` เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 
 ---
 

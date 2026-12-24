@@ -124,6 +124,14 @@ public class SessionService : ISessionService
             .ExecuteUpdateAsync(set => set.SetProperty(s => s.ExpiresAt, now), cancellationToken);
     }
 
+    public async Task EndAllAsync(string employeeId, CancellationToken cancellationToken)
+    {
+        var now = DateTime.Now;
+        await _db.TblSessions
+            .Where(s => s.EmployeeId == employeeId && s.ExpiresAt > now)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.ExpiresAt, now), cancellationToken);
+    }
+
     /// <summary>
     /// The caller's address: the first <c>X-Forwarded-For</c> entry when there is one (the frontend calls
     /// through its Vercel rewrite), else the connection's address. The header is not verified, so a

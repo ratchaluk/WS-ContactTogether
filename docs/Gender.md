@@ -84,6 +84,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` �
 |---|---|---|
 | 400 | ข้อมูลผิด: `errors.NameTh` / `errors.NameEn` / `errors.IsDefault` / `errors.IsEnable` / `errors.isEnable` (`GetGender`) / `errors.id` | ProblemDetails |
 | 401 | ไม่มี token, หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Gender` เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | ไม่มีเพศนี้ | `{ statusCode, message: "ไม่พบข้อมูลเพศ" }` แสดงให้ผู้ใช้ได้เลย |
 
 ## 5. โค้ดตัวอย่าง

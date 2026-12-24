@@ -129,6 +129,7 @@ URL จาก Next.js ขึ้นต้นด้วย `/api/backend/Admin/` �
 |---|---|---|
 | 400 | ข้อมูลผิด: `errors.NameTh` / `errors.NameEn` / `errors.RefId` (รวมลึกเกิน) / `errors.CategoryType` / `errors.Remark` / `errors.IsDefault` / `errors.IsEnable` / `errors.categoryType`, `errors.isEnable` (`GetServiceType`) / `errors.id` | ProblemDetails |
 | 401 | ไม่มี token, หมดอายุ หรือ logout แล้ว | ว่าง |
+| 403 | บทบาทไม่มีสิทธิ์หน้า `Category` (`GetServiceType` ใช้สิทธิ์ `Report` แทนได้) เมื่อเปิด `Permissions:Enforce` ([Permission.md](Permission.md)) | `{ "statusCode": 403, "message": "ไม่มีสิทธิ์ใช้งานส่วนนี้" }` |
 | 404 | ไม่มีประเภทนี้ | `{ statusCode, message: "ไม่พบข้อมูลประเภท" }` |
 | 409 | ลบ/ปิด/เปิดกลับไม่ได้ (ข้อ 3.3, 3.4) | `{ statusCode, message }` ภาษาไทย แสดงให้ผู้ใช้ได้เลย |
 
